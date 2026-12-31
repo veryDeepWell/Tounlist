@@ -12,6 +12,7 @@ import {
 } from "./remote";
 import { inspectCandidate, searchAudius, type Candidate } from "./audius";
 
+import type { Session } from "./embed";
 import Artwork from "./Artwork";
 import { rank, chosen } from "./ranking";
 import { prefer } from "./remote";
@@ -29,7 +30,7 @@ export default function Personal({
   request?: string;
   handled: () => void;
   widget: string;
-  open: (url: string) => void;
+  open: (session?: Session) => void;
   start: Start;
 }) {
   const [library, setLibrary] = useState<Collection>();
@@ -56,6 +57,10 @@ export default function Personal({
   }, [owner, revision]);
   useEffect(() => {
     if (request && library) {
+      if (request === "list" && !selected) {
+        handled();
+        return;
+      }
       select(library.tracks.find((t) => t.id === request));
       handled();
       window.scrollTo(0, 0);
@@ -140,10 +145,27 @@ export default function Personal({
       return;
     }
     if (source.embed) {
-      if (!selected) scroll.current = window.scrollY;
-      select(t);
-      open(source.embed);
-      window.scrollTo(0, 0);
+      const pool = rows.includes(t) ? rows : [t];
+      const items = pool.flatMap((row) => {
+        const pick = chosen(row, options.get(row.id)!);
+        if (!pick?.embed) return [];
+        return [
+          {
+            id: row.id,
+            title: row.title,
+            artist: row.artists.join(", "),
+            duration: row.duration_ms,
+            cover: row.cover_url,
+            embed: pick.embed,
+            label: pick.label,
+          },
+        ];
+      });
+      open({
+        items,
+        index: items.findIndex((i) => i.id === t.id),
+        compact: false,
+      });
     } else if (source.page)
       window.open(source.page, "_blank", "noopener,noreferrer");
   }
@@ -152,7 +174,11 @@ export default function Personal({
       <Sources
         key={selected.id}
         widget={widget}
-        open={open}
+        open={(url) => {
+          if (url) launch(selected);
+          else if (options.get(selected.id)?.some((o) => o.embed === widget))
+            open();
+        }}
         song={selected}
         choose={async (provider) => {
           await prefer(selected, provider);
@@ -173,11 +199,6 @@ export default function Personal({
           const index = rows.indexOf(selected);
           const next = rows[index + offset];
           if (index >= 0 && next) {
-            if (widget && chosen(next, options.get(next.id)!)?.embed) {
-              launch(next);
-              return;
-            }
-            open("");
             select(next);
             window.scrollTo(0, 0);
           }
@@ -187,7 +208,6 @@ export default function Personal({
           rows.includes(selected) && rows.indexOf(selected) < rows.length - 1
         }
         back={() => {
-          open("");
           select(undefined);
           requestAnimationFrame(() => window.scrollTo(0, scroll.current));
         }}
@@ -488,14 +508,9 @@ function Sources({
               Слушать в очереди
             </button>
           ) : active.embed ? (
-            <button
-              className="action"
-              onClick={() => open(widget === active.embed ? "" : active.embed!)}
-            >
+            <button className="action" onClick={() => open(active.embed!)}>
               <Play size={17} fill="currentColor" />
-              {widget === active.embed
-                ? "Закрыть виджет"
-                : "Открыть " + active.label}
+              {"Открыть " + active.label}
             </button>
           ) : (
             <a
@@ -507,50 +522,10 @@ function Sources({
               <Play size={17} fill="currentColor" /> Открыть {active.label} ↗
             </a>
           )}
-          {widget && widget === active.embed && (
-            <div className="widgetView">
-              <div className="row">
-                <button className="add" onClick={back}>
-                  <ArrowLeft size={16} />К трекам
-                </button>
-                <button className="add" onClick={() => open("")}>
-                  К источникам
-                </button>
-              </div>
-              <Artwork url={song.cover_url} className="widgetCover" />
-              <div>
-                <h2>{song.title}</h2>
-                <p>{song.artists.join(", ")}</p>
-                <p>Нажмите ▶ в плеере {active.label} ниже.</p>
-              </div>
-              <iframe
-                title={active.label}
-                allow="encrypted-media; fullscreen; picture-in-picture"
-                src={
-                  widget.startsWith("spotify:")
-                    ? "https://open.spotify.com/embed/track/" +
-                      encodeURIComponent(widget.slice(8))
-                    : "https://w.soundcloud.com/player/?auto_play=false&url=" +
-                      encodeURIComponent(widget)
-                }
-              />
-              <div className="row">
-                <button disabled={!previous} onClick={() => move(-1)}>
-                  Назад
-                </button>
-                <a target="_blank" rel="noreferrer" href={active.page}>
-                  На сайте ↗
-                </a>
-                <button disabled={!next} onClick={() => move(1)}>
-                  Далее
-                </button>
-              </div>
-            </div>
-          )}
           <p>
             Сначала выбирается источник для очереди, затем ваши привязки и
-            каталоги. Виджеты запускаются отдельно. Доступ и длину записи
-            определяет сервис.
+            каталоги. Для встроенных плееров действует отдельная онлайн-очередь.
+            Доступ и длину записи определяет сервис.
           </p>
         </section>
       )}

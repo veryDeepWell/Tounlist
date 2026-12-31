@@ -1,0 +1,237 @@
+export type Entry = {
+  id: string;
+  title: string;
+  artist: string;
+  cover?: string | null;
+  embed: string;
+  label: string;
+  duration: number;
+};
+export type Session = { items: Entry[]; index: number; compact: boolean };
+type SpotifyEvent = {
+  data: {
+    playingURI?: string;
+    isPaused: boolean;
+    isBuffering: boolean;
+    position: number;
+    duration: number;
+  };
+};
+type SpotifyController = {
+  togglePlay: () => void;
+  addListener: (name: string, fn: (event: SpotifyEvent) => void) => void;
+  play: () => void;
+  destroy: () => void;
+};
+type SpotifyAPI = {
+  createController: (
+    el: HTMLElement,
+    options: { width: number; height: number; uri: string },
+    cb: (control: SpotifyController) => void,
+  ) => void;
+};
+type SoundCloudWidget = {
+  toggle: () => void;
+  bind: (name: string, cb: () => void) => void;
+  unbind: (name: string) => void;
+  play: () => void;
+};
+type SoundCloudAPI = {
+  Widget: ((iframe: HTMLIFrameElement) => SoundCloudWidget) & {
+    Events: Record<string, string>;
+  };
+};
+declare global {
+  interface Window {
+    onSpotifyIframeApiReady?: (api: SpotifyAPI) => void;
+    SC?: SoundCloudAPI;
+  }
+}
+let spotify: Promise<SpotifyAPI> | undefined;
+let soundcloud: Promise<SoundCloudAPI> | undefined;
+function load<T>(
+  src: string,
+  init: (done: (api: T) => void, script: HTMLScriptElement) => void,
+) {
+  return new Promise<T>((resolve, reject) => {
+    const script = document.createElement("script");
+    const timer = setTimeout(() => reject(Error("timeout")), 8000);
+    script.async = true;
+    script.src = src;
+    script.referrerPolicy = "no-referrer";
+    script.onerror = () => {
+      clearTimeout(timer);
+      reject(Error("offline"));
+    };
+    init((api) => {
+      clearTimeout(timer);
+      resolve(api);
+    }, script);
+    document.head.append(script);
+  });
+}
+function spotifyAPI() {
+  return (spotify ??= load<SpotifyAPI>(
+    "https://open.spotify.com/embed/iframe-api/v1",
+    (done) => {
+      window.onSpotifyIframeApiReady = done;
+    },
+  ));
+}
+function scAPI() {
+  return (soundcloud ??= load<SoundCloudAPI>(
+    "https://w.soundcloud.com/player/api.js",
+    (done, script) => {
+      script.onload = () => {
+        if (window.SC) done(window.SC);
+      };
+    },
+  ));
+}
+// Only advance after observed playback near the actual end. Ignore previews and pauses elsewhere.
+export function endDetector(uri: string, expected: number) {
+  let progressed = false,
+    finished = false;
+  return (data: SpotifyEvent["data"]) => {
+    if (
+      finished ||
+      data.playingURI !== uri ||
+      data.isBuffering ||
+      !Number.isFinite(data.duration) ||
+      Math.abs(data.duration - expected) > 5000 ||
+      data.duration <= 0
+    )
+      return false;
+    if (!data.isPaused && data.position > 0) progressed = true;
+    if (
+      progressed &&
+      data.isPaused &&
+      data.position >= data.duration - 250 &&
+      data.position <= data.duration + 1000
+    ) {
+      finished = true;
+      return true;
+    }
+    return false;
+  };
+}
+export function attach(
+  host: HTMLElement,
+  item: Entry,
+  finish: () => void,
+  manual: boolean,
+  controls: (toggle: (() => void) | null) => void,
+  playing: (state: boolean) => void,
+) {
+  let alive = true,
+    failed = false,
+    cleanup = () => {},
+    timer: number | undefined;
+  const isSpotify = item.embed.startsWith("spotify:");
+  function frame() {
+    const iframe = document.createElement("iframe");
+    iframe.title = item.label;
+    iframe.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    iframe.src = isSpotify
+      ? "https://open.spotify.com/embed/track/" +
+        encodeURIComponent(item.embed.slice(8))
+      : "https://w.soundcloud.com/player/?auto_play=false&url=" +
+        encodeURIComponent(item.embed);
+    host.replaceChildren(iframe);
+    return iframe;
+  }
+  function fallback() {
+    if (!alive || failed) return;
+    failed = true;
+    controls(null);
+    clearTimeout(timer);
+    cleanup();
+    cleanup = () => {};
+    frame();
+  }
+  async function connect() {
+    if (manual) {
+      frame();
+      return;
+    }
+    if (isSpotify) {
+      const api = await spotifyAPI();
+      if (!alive) return;
+      const target = document.createElement("div");
+      host.replaceChildren(target);
+      const uri = "spotify:track:" + item.embed.slice(8);
+      const end = endDetector(uri, item.duration);
+      timer = window.setTimeout(fallback, 9000);
+      api.createController(
+        target,
+        { width: host.clientWidth || 320, height: 152, uri },
+        (c) => {
+          if (!alive || failed) {
+            c.destroy();
+            return;
+          }
+          const current = () => alive && cleanup === dispose;
+          function dispose() {
+            c.destroy();
+          }
+          cleanup = dispose;
+          c.addListener("ready", () => {
+            if (!current()) return;
+            clearTimeout(timer);
+            const iframe = host.querySelector("iframe");
+            if (iframe) iframe.title = "Spotify";
+            controls(() => c.togglePlay());
+            c.play();
+          });
+          c.addListener("playback_started", () => {
+            if (current()) playing(true);
+          });
+          c.addListener("playback_update", (e) => {
+            if (!current() || !e.data) return;
+            playing(!e.data.isPaused);
+            if (end(e.data)) finish();
+          });
+        },
+      );
+    } else {
+      const iframe = frame();
+      const sc = await scAPI();
+      if (!alive) return;
+      const w = sc.Widget(iframe),
+        events = sc.Widget.Events;
+      w.bind(events.READY, () => {
+        if (alive) {
+          controls(() => w.toggle());
+          w.play();
+        }
+      });
+      w.bind(events.PLAY, () => {
+        if (alive) playing(true);
+      });
+      w.bind(events.PAUSE, () => {
+        if (alive) playing(false);
+      });
+      w.bind(events.FINISH, () => {
+        if (alive) {
+          playing(false);
+          finish();
+        }
+      });
+      cleanup = () => {
+        w.unbind(events.READY);
+        w.unbind(events.PLAY);
+        w.unbind(events.PAUSE);
+        w.unbind(events.FINISH);
+      };
+    }
+  }
+  connect().catch(() => {
+    if (isSpotify) fallback();
+  });
+  return () => {
+    alive = false;
+    clearTimeout(timer);
+    cleanup();
+    host.replaceChildren();
+  };
+}

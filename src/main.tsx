@@ -30,9 +30,12 @@ import {
   seekAction,
   type Track,
 } from "./player";
+import type { Session } from "./embed";
+import ServiceDeck from "./ServiceDeck";
 import Artwork from "./Artwork";
 import "./style.css";
 import "./playing.css";
+import "./service.css";
 
 const Account = lazy(() => import("./Account"));
 const Library = lazy(() => import("./Library"));
@@ -42,10 +45,13 @@ function App() {
   const [expanded, expand] = useState(false);
   const [request, requestSources] = useState<string>();
   const [repeat, setRepeat] = useState(false);
-  const [widget, setWidget] = useState("");
-  function open(url: string) {
-    if (url) audio.current?.pause();
-    setWidget(url);
+  const [service, setService] = useState<Session>();
+  function open(session?: Session) {
+    if (session) {
+      audio.current?.pause();
+      expand(false);
+    }
+    setService(session);
   }
   const [owner, setOwner] = useState<string>();
   const [personal, setPersonal] = useState(false);
@@ -133,7 +139,7 @@ function App() {
       if (active && active !== id) {
         expand(false);
         requestSources(undefined);
-        setWidget("");
+        setService(undefined);
         if (privateQueue.current) {
           const a = audio.current!;
           ++serial.current;
@@ -214,7 +220,7 @@ function App() {
     const a = audio.current!,
       item = items[i];
     if (!item) return;
-    setWidget("");
+    setService(undefined);
     cancelSeek();
     // Request media playback routing only where the Audio Session API exists.
     const session = (
@@ -273,6 +279,20 @@ function App() {
   useEffect(() => {
     if (!navigator.mediaSession) return;
     const session = navigator.mediaSession;
+    if (service) {
+      session.metadata = null;
+      for (const action of [
+        "play",
+        "pause",
+        "nexttrack",
+        "previoustrack",
+        "seekto",
+      ] as const)
+        try {
+          session.setActionHandler(action, null);
+        } catch {}
+      return;
+    }
     if ("MediaMetadata" in window)
       session.metadata = new MediaMetadata({
         title: current.title,
@@ -308,7 +328,7 @@ function App() {
       } catch {
         /* optional on iOS */
       }
-  }, [index, queue, cover]);
+  }, [index, queue, cover, !!service]);
   function append(items: Track[]) {
     if (!items.length) return;
     setQueue([...queue, ...items]);
@@ -316,12 +336,26 @@ function App() {
     setMessage("");
     log("Добавлено записей · " + items.length);
   }
-  useEffect(() => {
-    if (!personal) setWidget("");
-  }, [personal]);
+
   const toggle = () => (playing ? audio.current!.pause() : play(index));
   return (
-    <main>
+    <main className={service ? "withService" : ""}>
+      {service && (
+        <ServiceDeck
+          session={service}
+          update={open}
+          library={() => {
+            setPersonal(true);
+            setLibrary(false);
+            requestSources("list");
+          }}
+          sources={(id) => {
+            setPersonal(true);
+            setLibrary(false);
+            requestSources(id);
+          }}
+        />
+      )}
       <header>
         <strong>
           <AudioLines /> Tónlist
@@ -418,7 +452,7 @@ function App() {
               onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
               onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
               onEnded={(e) => {
-                if (!e.currentTarget.ended) return;
+                if (service || !e.currentTarget.ended) return;
                 cancelSeek();
                 log("Завершено №" + (index + 1));
                 if (repeat) {
@@ -428,7 +462,7 @@ function App() {
                 advance();
               }}
               onError={(e) => {
-                if (!e.currentTarget.error) return;
+                if (service || !e.currentTarget.error) return;
                 setPlaying(false);
                 log(
                   "Ошибка №" +
@@ -601,13 +635,46 @@ function App() {
               <LibraryBig />
               Медиатека
             </button>
-            <div className="sleeve">
+            <div className="sleeve" hidden={!!service}>
               <Artwork url={cover} index={index} />
               <b>{current.title}</b>
               <p>{current.artist}</p>
             </div>
           </nav>
-          {!library && !personal && (
+          {!library && !personal && service && (
+            <section>
+              <div className="row">
+                <h2>
+                  Онлайн-очередь <small>{service.items.length}</small>
+                </h2>
+                <button className="add" onClick={() => open()}>
+                  Закрыть
+                </button>
+              </div>
+              <div className="list">
+                {service.items.map((row, i) => (
+                  <button
+                    key={i}
+                    className="track"
+                    aria-current={i === service.index}
+                    onClick={() =>
+                      open({ ...service, index: i, compact: false })
+                    }
+                  >
+                    <Artwork url={row.cover} index={i} />
+                    <div>
+                      <b>{row.title}</b>
+                      <p>
+                        {row.artist} · {row.label}
+                      </p>
+                    </div>
+                    <Play size={16} />
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {!library && !personal && !service && (
             <div className="hero">
               <small>{playing ? "Сейчас играет" : "Выбрано в очереди"}</small>
               <h1>{current.title}</h1>
@@ -630,7 +697,7 @@ function App() {
                 <Personal
                   request={request}
                   handled={() => requestSources(undefined)}
-                  widget={widget}
+                  widget={service?.items[service.index].embed ?? ""}
                   open={open}
                   key={owner}
                   owner={owner}
@@ -653,7 +720,7 @@ function App() {
               </Suspense>
             </div>
           )}
-          <div hidden={library || personal}>
+          <div hidden={library || personal || !!service}>
             <div className="row">
               <h2>
                 <ListMusic />

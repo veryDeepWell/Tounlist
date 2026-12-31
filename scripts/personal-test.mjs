@@ -28,7 +28,16 @@ try {
     deezer_id: "123",
   };
   const responses = {
-    tracks: [song],
+    tracks: [
+      song,
+      {
+        ...song,
+        id: "next",
+        title: "Next title",
+        spotify_id: "b".repeat(22),
+        audius_candidate: null,
+      },
+    ],
     playlists: [{ id: "p", name: "Test list" }],
     playlist_tracks: [{ track_id: "song", playlist_id: "p", position: 1 }],
     track_sources: [],
@@ -55,7 +64,36 @@ try {
       url.pathname === "/v1/tracks/testId/stream"
     )
       return r.fulfill({ status: 404 });
-    if (url.hostname === "open.spotify.com")
+    if (url.pathname === "/embed/iframe-api/v1")
+      return r.fulfill({
+        contentType: "application/javascript",
+        body: `
+      window.onSpotifyIframeApiReady({createController(node,{uri},callback){
+        const element=document.createElement("iframe")
+        element.src="https://open.spotify.com/embed/track/"+uri.split(":")[2]
+        node.replaceWith(element)
+        const listeners={}
+        let paused=true
+        callback({addListener:(key,fn)=>listeners[key]=fn,play(){element.dataset.started="yes";paused=false;listeners.playback_started()},togglePlay(){paused=!paused;listeners.playback_update({data:{isPaused:paused,playingURI:uri,position:500,duration:98000}})},destroy(){element.remove()}})
+        window.testFinish=()=>[300,98000,98000].forEach(position=>listeners.playback_update({data:{position,playingURI:uri,duration:98000,isPaused:position===98000}}))
+        listeners.ready()
+      }})
+    `,
+      });
+    if (url.pathname === "/player/api.js")
+      return r.fulfill({
+        contentType: "application/javascript",
+        body: `
+    window.SC={Widget:Object.assign(frame=>({
+      bind(k,cb){if(k==="ready")cb();if(k==="finish")window.testFinish=cb},
+      unbind(){},play(){frame.dataset.started="yes"},toggle(){frame.dataset.toggle="yes"}
+    }),{Events:{READY:"ready",FINISH:"finish",PLAY:"play",PAUSE:"pause"}})}
+    `,
+      });
+    if (
+      url.hostname === "open.spotify.com" ||
+      url.hostname === "w.soundcloud.com"
+    )
       return r.fulfill({ contentType: "text/html", body: "test embed" });
     if (url.pathname === "/v1/tracks/testId")
       return reply({
@@ -102,12 +140,35 @@ try {
   await button("Войти").click();
   await button("Слушать Test title").click({ timeout: 8000 });
   await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
+  const firstFrame = page.locator(".serviceHost iframe");
+  await expect(firstFrame).toHaveAttribute("data-started", "yes");
+  await firstFrame.evaluate((el) => (el.dataset.identity = "first"));
+  await button("К трекам").click();
+  await expect(firstFrame).toHaveAttribute("data-identity", "first");
+  await button("Пауза онлайн").click();
+  await button("Играть онлайн").click();
+  await button("Очередь").click();
+  await expect(
+    page.getByText("Онлайн-очередь", { exact: false }),
+  ).toBeVisible();
+  await button("Развернуть").click();
+  await page.evaluate(() => window.testFinish());
+  await expect(page.locator(".serviceTitle h2")).toHaveText("Next title");
+  await button("Предыдущий онлайн-трек").click();
+  await expect(page.locator(".serviceTitle h2")).toHaveText("Test title");
+  await button("Обычный виджет").click();
+  await expect(firstFrame).not.toHaveAttribute("data-started", "yes");
+  await button("Вернуть управление").click();
+  await expect(firstFrame).toHaveAttribute("data-started", "yes");
   await button("К трекам").click();
   await page.getByRole("button", { name: /Test list/ }).click();
   await button("Слушать").click();
   await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
   await button("К трекам").click();
-  await page.getByText("Test title", { exact: true }).click({ timeout: 8000 });
+  await page
+    .locator(".song")
+    .getByText("Test title", { exact: true })
+    .click({ timeout: 8000 });
   await expect(button("Искать в Jamendo")).toBeDisabled();
   await expect(button("Привязать Audius")).toBeEnabled();
   await expect(page.locator(".albumHead img")).toHaveAttribute(
@@ -128,6 +189,15 @@ try {
   }
   await button("К списку").click();
   await expect(button("Слушать")).toBeVisible();
+  await page.getByRole("button", { name: "Все", exact: true }).click();
+  await button("Слушать Test title").click();
+  await expect(page.locator('iframe[title="SoundCloud"]')).toHaveAttribute(
+    "data-started",
+    "yes",
+  );
+  await page.evaluate(() => window.testFinish());
+  await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
+  await button("Закрыть онлайн-плеер").click();
   await page.getByLabel("Источник", { exact: true }).selectOption("external");
   await page.getByText("Test title", { exact: true }).click();
   await button("Привязать Audius").click({ timeout: 8000 });

@@ -1,0 +1,112 @@
+.withService .deck {
+  display: none;
+}
+.withService {
+  padding-bottom: 300px;
+}
+.serviceHost {
+  min-height: 152px;
+}
+.serviceHost iframe {
+  width: 100% !important;
+  height: 152px !important;
+  display: block;
+  border: 0;
+  border-radius: 12px;
+}
+.serviceHost iframe[title="SoundCloud"] {
+  height: 166px !important;
+}
+.widgetView .widgetCover {
+  width: min(34dvh, 100%, 380px);
+}
+.widgetView .row {
+  gap: 4px;
+}
+.widgetView .switches svg {
+  fill: currentColor;
+}
+.widgetView .switches .serviceToggle {
+  border-radius: 50%;
+  padding: 11px;
+  background: white;
+  color: #0c1a14;
+}
+.docked .switches .serviceToggle {
+  padding: 7px;
+}
+.widgetView .switches .add {
+  font-size: 12px;
+  padding: 8px;
+}
+.widgetView .switches {
+  flex-wrap: nowrap;
+}
+.serviceTitle h2,
+.serviceTitle p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.serviceSettings p {
+  margin: 0 0 12px;
+}
+.serviceSettings label {
+  font-size: 13px;
+}
+.widgetView.docked {
+  inset: auto 0 0;
+  align-items: center;
+  background: #142522;
+  padding: 4px 14px;
+  gap: 0;
+  box-shadow: 0 -8px 32px #0005;
+}
+.docked .widgetCover,
+.docked .serviceTitle,
+.docked .serviceSettings {
+  display: none;
+}
+.docked .row button {
+  padding: 7px 12px;
+}
+.docked .switches svg {
+  width: 20px;
+  height: 20px;
+}
+@media (min-width: 741px) {
+  .widgetView.docked {
+    display: grid;
+    grid-template-columns: minmax(190px, 1fr) minmax(270px, 500px) minmax(
+        245px,
+        1fr
+      );
+    gap: 18px;
+    padding: 12px 20px;
+  }
+  .docked .row {
+    width: 100%;
+  }
+  .withService {
+    padding-bottom: 212px;
+  }
+}
+@media (max-width: 740px) {
+  .widgetView {
+    gap: 12px;
+  }
+  .widgetView.docked {
+    bottom: var(--base);
+    padding-inline: 8px;
+    max-height: 53dvh;
+  }
+  .withService {
+    padding-bottom: calc(var(--base) + 265px);
+  }
+}
+@media (max-height: 700px) {
+  .widgetView .widgetCover {
+    width: min(22dvh, 100%);
+  }
+}
