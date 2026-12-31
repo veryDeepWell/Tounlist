@@ -42,7 +42,8 @@ export function candidate(s: Lookup, t: Entry) {
   const artist = s.artists.some(
     (a) => norm(a) && norm(a) === norm(t.user!.name),
   );
-  const delta = Math.abs(s.duration_ms / 1000 - t.duration);
+  const delta =
+    s.duration_ms > 0 ? Math.abs(s.duration_ms / 1000 - t.duration) : Infinity;
   const isrc = !!s.isrc && !!t.isrc && norm(s.isrc) === norm(t.isrc);
   const conflict = !!s.isrc && !!t.isrc && !isrc;
   const plausible = (isrc || (title && artist)) && delta <= 5 && !conflict;
@@ -94,10 +95,17 @@ export async function inspectCandidate(
   return track;
 }
 
-export async function searchAudius(s: Lookup, signal?: AbortSignal) {
+export async function searchAudius(
+  s: Lookup,
+  signal?: AbortSignal,
+  titleOnly = false,
+) {
   const url = new URL("https://api.audius.co/v1/tracks/search");
-  url.searchParams.set("query", s.artists[0] + " " + s.title);
-  url.searchParams.set("limit", "12");
+  url.searchParams.set(
+    "query",
+    titleOnly ? s.title : s.artists[0] + " " + s.title,
+  );
+  url.searchParams.set("limit", titleOnly ? "50" : "12");
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal?.addEventListener("abort", cancel);

@@ -284,3 +284,37 @@
     font-size: 12px;
   }
 }
+.newSong {
+  max-width: 660px;
+  margin: auto;
+}
+.newSong label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+.newSong input,
+.newSong select {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 12px 14px;
+  border: 1px solid #ffffff25;
+  background: #222725;
+  border-radius: 12px;
+  font: 400 16px system-ui;
+}
+.newSong img {
+  width: 88px;
+  border-radius: 7px;
+  margin-bottom: 14px;
+}
+.newSong .action,
+.newSong .playList {
+  border-radius: 24px;
+  padding: 12px 18px;
+  font-weight: 700;
+  background: var(--accent);
+  color: #082518;
+  margin-top: 12px;
+}

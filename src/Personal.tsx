@@ -10,7 +10,9 @@ import {
   type Collection,
   type Link,
 } from "./remote";
-import { inspectCandidate, searchAudius, type Candidate } from "./audius";
+import { inspectCandidate, type Candidate } from "./audius";
+import { discover, type Discovery } from "./discovery";
+import AddTrack from "./AddTrack";
 
 import type { Session } from "./embed";
 import Artwork from "./Artwork";
@@ -34,6 +36,9 @@ export default function Personal({
   start: Start;
 }) {
   const [library, setLibrary] = useState<Collection>();
+  const [adding, setAdding] = useState(false);
+  const [recent, setRecent] = useState<{ id: string; data: Discovery }>();
+  const pending = useRef<string>("");
   const [error, setError] = useState(false);
   const [revision, reload] = useState(0);
   const [query, setQuery] = useState("");
@@ -46,7 +51,15 @@ export default function Personal({
     setError(false);
     fetchLibrary(owner)
       .then((data) => {
-        if (active) setLibrary(data);
+        if (active) {
+          setLibrary(data);
+          if (pending.current) {
+            select(data.tracks.find((t) => t.id === pending.current));
+            pending.current = "";
+            setAdding(false);
+            window.scrollTo(0, 0);
+          }
+        }
       })
       .catch(() => {
         if (active) setError(true);
@@ -57,6 +70,7 @@ export default function Personal({
   }, [owner, revision]);
   useEffect(() => {
     if (request && library) {
+      setAdding(false);
       if (request === "list" && !selected) {
         handled();
         return;
@@ -154,7 +168,7 @@ export default function Personal({
             id: row.id,
             title: row.title,
             artist: row.artists.join(", "),
-            duration: row.duration_ms,
+            duration: row.duration_ms ?? 0,
             cover: row.cover_url,
             embed: pick.embed,
             label: pick.label,
@@ -169,6 +183,23 @@ export default function Personal({
     } else if (source.page)
       window.open(source.page, "_blank", "noopener,noreferrer");
   }
+  if (adding)
+    return (
+      <AddTrack
+        collection={library}
+        list={list}
+        back={() => setAdding(false)}
+        saved={(id, data, playlist) => {
+          setList(playlist);
+          pending.current = id;
+          setRecent({ id, data });
+          setQuery("");
+          setFilter("");
+          scroll.current = 0;
+          reload((n) => n + 1);
+        }}
+      />
+    );
   if (selected)
     return (
       <Sources
@@ -180,6 +211,7 @@ export default function Personal({
             open();
         }}
         song={selected}
+        initial={selected.id === recent?.id ? recent.data : undefined}
         choose={async (provider) => {
           await prefer(selected, provider);
           const updated = { ...selected, preferred_source: provider };
@@ -236,7 +268,16 @@ export default function Personal({
     <section className="library personal">
       <div className="row">
         <h2>Моя музыка</h2>
-        <small>{library.tracks.length} треков</small>
+        <small>Треков · {library.tracks.length}</small>
+        <button
+          className="playList"
+          onClick={() => {
+            setAdding(true);
+            window.scrollTo(0, 0);
+          }}
+        >
+          ＋ Добавить трек
+        </button>
       </div>
       <div className="load playlists">
         <button aria-pressed={!list} onClick={() => setList("")}>
@@ -326,7 +367,7 @@ export default function Personal({
                   <small>Проверить Audius</small>
                 )}
               </div>
-              <small>{clock(t.duration_ms / 1000)}</small>
+              <small>{t.duration_ms ? clock(t.duration_ms / 1000) : "—"}</small>
               <ChevronRight size={16} />
             </button>
           </div>
@@ -338,6 +379,7 @@ export default function Personal({
 }
 
 function Sources({
+  initial,
   choose,
   listen,
   move,
@@ -352,6 +394,7 @@ function Sources({
   save,
 }: {
   song: Recording;
+  initial?: Discovery;
   choose: (p: Recording["preferred_source"]) => Promise<void>;
   listen: () => void;
   move: (offset: number) => void;
@@ -366,13 +409,16 @@ function Sources({
 }) {
   const options = rank(song, links);
   const active = chosen(song, options);
-  const [results, setResults] = useState<Candidate[]>();
+  const [related, setRelated] = useState(initial);
+  const [results, setResults] = useState<Candidate[] | undefined>(
+    initial?.audius,
+  );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [url, setUrl] = useState("");
   useEffect(() => {
     const id = song.audius_candidate;
-    if (!id) return;
+    if (!id || initial) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let active = true;
@@ -462,7 +508,9 @@ function Sources({
           <h2>{song.title}</h2>
           <p>
             {song.artists.join(", ")} · {song.album} ·{" "}
-            {clock(song.duration_ms / 1000)}
+            {song.duration_ms
+              ? clock(song.duration_ms / 1000)
+              : "Длительность неизвестна"}
           </p>
         </div>
       </div>
@@ -575,10 +623,13 @@ function Sources({
         disabled={busy}
         onClick={async () => {
           setBusy(true);
-          setNotice("Ищем в Audius…");
+          setNotice("Ищем источники…");
+          setRelated(undefined);
           setResults(undefined);
           try {
-            const items = await searchAudius(song);
+            const data = await discover(song, AbortSignal.timeout(16000));
+            setRelated(data);
+            const items = data.audius;
             setResults(items);
             setNotice(
               items.length
@@ -586,20 +637,65 @@ function Sources({
                 : "Ничего не найдено в Audius.",
             );
           } catch {
-            setNotice("Поиск Audius недоступен. Попробуйте позже.");
+            setNotice("Поиск недоступен. Попробуйте позже.");
           } finally {
             setBusy(false);
           }
         }}
       >
         <Search size={16} />
-        Искать в Audius
+        Найти источники
       </button>
       <p>
-        Поиск передаёт Audius название и первого исполнителя. Подтверждайте
-        только разрешённые записи. «Проверить звук» заменяет очередь одной
-        записью без сохранения.
+        Поиск по названию и исполнителю в Audius, Internet Archive и Jamendo при
+        наличии Client ID. Подтверждайте только разрешённые записи. «Проверить
+        звук» заменяет очередь одной записью без сохранения.
       </p>
+      {related && (
+        <>
+          {related.errors.length > 0 && (
+            <p role="alert">Нет ответа от {related.errors.join(", ")}</p>
+          )}
+          {related.archive.length > 0 && (
+            <>
+              <h3>Internet Archive</h3>
+              <p>Проверьте автора, версию и лицензию на странице записи.</p>
+              {related.archive.map((t) => (
+                <p key={t.href}>
+                  <a href={t.href} target="_blank" rel="noreferrer">
+                    {t.title} ↗
+                  </a>
+                </p>
+              ))}
+            </>
+          )}
+          {related.jamendo.map((t) => (
+            <div key={t.id} className="result">
+              <a
+                href={"https://www.jamendo.com/track/" + t.id}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t.artist} · {t.name} ↗
+              </a>
+              <button
+                className="add"
+                disabled={busy}
+                onClick={() =>
+                  store({
+                    track_id: song.id,
+                    provider: "jamendo",
+                    external_id: t.id,
+                  })
+                }
+              >
+                Привязать Jamendo
+              </button>
+            </div>
+          ))}
+          <h3>Audius · {related.audius.length}</h3>
+        </>
+      )}
       {results?.map((t) => {
         const link: Link = {
           track_id: song.id,

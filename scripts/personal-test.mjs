@@ -59,6 +59,51 @@ try {
         token_type: "bearer",
       });
     if (url.pathname === "/auth/v1/logout") return reply({});
+    if (url.pathname === "/oembed") {
+      expect(url.searchParams.get("url")).toBe(
+        "https://open.spotify.com/track/" + "c".repeat(22),
+      );
+      return reply({ title: "New song" });
+    }
+    if (url.pathname === "/advancedsearch.php")
+      return reply({
+        response: { docs: [{ identifier: "demo", title: "Archive result" }] },
+      });
+    if (url.pathname === "/v1/tracks/search")
+      return reply({
+        data: [
+          {
+            id: "fresh",
+            title: "New song",
+            user: { name: "Artist" },
+            duration: 92,
+            is_available: true,
+            is_streamable: true,
+            is_stream_gated: false,
+            access: { stream: true },
+          },
+        ],
+      });
+    if (url.pathname === "/rest/v1/rpc/save_recording") {
+      const body = req.postDataJSON();
+      expect(body.p_candidate).toBe("fresh");
+      expect(body.p_playlist).toBe("p");
+      responses.tracks.push({
+        ...song,
+        id: "fresh",
+        spotify_id: body.p_spotify,
+        title: body.p_title,
+        artists: [body.p_artist],
+        duration_ms: body.p_duration,
+        audius_candidate: body.p_candidate,
+      });
+      responses.playlist_tracks.push({
+        track_id: "fresh",
+        playlist_id: "p",
+        position: 2,
+      });
+      return reply("fresh");
+    }
     if (
       url.hostname === "example.invalid" ||
       url.pathname === "/v1/tracks/testId/stream"
@@ -229,6 +274,30 @@ try {
   );
   await button("Источники").click();
   await expect(page.getByText("Автовыбор · Прямая ссылка")).toBeVisible();
+  await button("К списку").click();
+  await button("＋ Добавить трек").click();
+  await page
+    .getByLabel("Ссылка Spotify")
+    .fill("https://open.spotify.com/track/" + "c".repeat(22) + "?si=discard");
+  await expect(page.getByLabel("Название", { exact: true })).toHaveValue(
+    "New song",
+  );
+  await page.getByLabel("Исполнитель", { exact: true }).fill("Artist");
+  await page.getByPlaceholder("3:45").fill("1:32");
+  await page.getByLabel("Плейлист", { exact: true }).selectOption("p");
+  await button("Найти источники").click();
+  await expect(page.getByText(/вероятных открытых совпадений 1/)).toBeVisible();
+  await button("Сохранить трек").click();
+  await expect(page.locator(".albumHead h2")).toHaveText("New song");
+  await expect(page.getByText(/Archive result/)).toBeVisible();
+  await button("К списку").click();
+  await expect(button("Слушать New song")).toBeVisible();
+  await button("＋ Добавить трек").click();
+  await page.getByLabel("Название", { exact: true }).fill("Manual");
+  await page.getByLabel("Исполнитель", { exact: true }).fill("Other");
+  await button("Найти источники").click();
+  await expect(page.getByText(/вероятных открытых совпадений 0/)).toBeVisible();
+  await button("К списку").click();
   await button("Мой аккаунт").click();
   await button("Выйти").click();
   await expect(button("Аккаунт")).toBeVisible();
