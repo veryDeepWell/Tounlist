@@ -26,7 +26,11 @@ import "./style.css";
 
 const Account = lazy(() => import("./Account"));
 const Library = lazy(() => import("./Library"));
+const Personal = lazy(() => import("./Personal"));
+import { db } from "./cloud";
 function App() {
+  const [owner, setOwner] = useState<string>();
+  const [personal, setPersonal] = useState(false);
   const [account, setAccount] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
   const [queue, setQueue] = useState(samples);
@@ -44,6 +48,52 @@ function App() {
   const [opened, setOpened] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
   const drag = useRef(false);
+  const privateQueue = useRef(false);
+  useEffect(() => {
+    let active: string | undefined;
+    const sub = db?.auth.onAuthStateChange((event, session) => {
+      const id = session?.user.id;
+      if (active && active !== id) {
+        if (privateQueue.current) {
+          const a = audio.current!;
+          ++serial.current;
+          a.pause();
+          a.removeAttribute("src");
+          a.load();
+          privateQueue.current = false;
+          setQueue(samples);
+          setIndex(0);
+          setDuration(NaN);
+          setPosition(0);
+          setPlaying(false);
+          setMessage("");
+          cancelSeek();
+        }
+        setPersonal(false);
+        setAccount(false);
+      }
+      if (id && !active) {
+        setPersonal(true);
+        setLibrary(false);
+        setAccount(false);
+      }
+      active = id;
+      setOwner(id);
+    }).data.subscription;
+    return () => sub?.unsubscribe();
+  }, []);
+  function start(items: Track[], i: number) {
+    if (!items[i]) return;
+    for (const old of queue)
+      if (old.url.startsWith("blob:")) URL.revokeObjectURL(old.url);
+    privateQueue.current = !!items[i].personal;
+    setQueue(items);
+    setPersonal(false);
+    setLibrary(false);
+    setAdding(false);
+    play(i, items);
+    if (matchMedia("(max-width:740px)").matches) window.scrollTo(0, 0);
+  }
   function cancelSeek() {
     drag.current = false;
     setPreview(null);
@@ -186,7 +236,7 @@ function App() {
           aria-expanded={account}
           onClick={() => setAccount(!account)}
         >
-          {account ? "Скрыть" : "Аккаунт"}
+          {account ? "Скрыть" : owner ? "Мой аккаунт" : "Аккаунт"}
         </button>
       </header>
       {account && (
@@ -312,38 +362,61 @@ function App() {
         </section>
         <aside>
           <nav aria-label="Разделы плеера">
-            <button aria-pressed={!library} onClick={() => setLibrary(false)}>
+            <button
+              aria-pressed={!library && !personal}
+              onClick={() => {
+                setLibrary(false);
+                setPersonal(false);
+              }}
+            >
               Очередь
+            </button>
+            <button
+              aria-pressed={personal}
+              onClick={() => {
+                setPersonal(true);
+                setLibrary(false);
+                if (!owner) {
+                  setAccount(true);
+                  window.scrollTo(0, 0);
+                }
+              }}
+            >
+              Моя музыка
             </button>
             <button
               aria-pressed={library}
               onClick={() => {
                 setOpened(true);
+                setPersonal(false);
                 setLibrary(true);
               }}
             >
               Медиатека
             </button>
           </nav>
+          {owner ? (
+            <div hidden={!personal}>
+              <Suspense fallback={<p>Загрузка…</p>}>
+                <Personal key={owner} owner={owner} start={start} />
+              </Suspense>
+            </div>
+          ) : (
+            personal && (
+              <p>
+                Войдите через «Аккаунт» вверху страницы, чтобы открыть личные
+                плейлисты на этом устройстве.
+              </p>
+            )
+          )}
           {opened && (
             <div hidden={!library}>
               <Suspense fallback={<p>Загрузка…</p>}>
-                <Library
-                  start={(items, i) => {
-                    for (const old of queue) {
-                      if (old.url.startsWith("blob:"))
-                        URL.revokeObjectURL(old.url);
-                    }
-                    setQueue(items);
-                    setLibrary(false);
-                    setAdding(false);
-                    play(i, items);
-                  }}
-                />
+                <Library start={start} />
               </Suspense>
             </div>
           )}
-          <div hidden={library}>
+          <div hidden={library || personal}>
             <div className="row">
               <h2>
                 <ListMusic />В очереди <small>{queue.length}</small>

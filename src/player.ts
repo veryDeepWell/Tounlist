@@ -1,4 +1,9 @@
-export type Track = { title: string; artist: string; url: string };
+export type Track = {
+  title: string;
+  artist: string;
+  url: string;
+  personal?: boolean;
+};
 export const samples: Track[] = [
   "The Fox and the Grapes",
   "The Goose That Laid the Golden Eggs",

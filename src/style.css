@@ -367,3 +367,71 @@ nav button[aria-pressed="true"] {
     top: 15px;
   }
 }
+.playlists {
+  margin: 16px 0;
+}
+.playlists button,
+.sources .bound {
+  background: #242a30;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.playlists button[aria-pressed="true"] {
+  background: #203c33;
+  color: var(--accent);
+}
+.personal .song {
+  display: flex;
+  align-items: center;
+}
+.personal .song .track {
+  min-width: 0;
+  flex: 1;
+}
+.personal .song > button:first-child:not(.track) {
+  color: var(--accent);
+}
+.sources h2,
+.sources .bound,
+.sources form {
+  margin-top: 16px;
+}
+.sources,
+.bound button {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.sources .load {
+  gap: 16px;
+  align-items: center;
+}
+.sources .result {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.sources .result p {
+  margin-bottom: 12px;
+}
+.sources #source {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  font-size: 16px;
+}
+.sources [role="status"] {
+  color: var(--accent);
+}
+.sources .bound button {
+  font-size: 14px;
+}
+nav button {
+  padding-inline: 7px;
+}
+@media (max-width: 420px) {
+  nav {
+    gap: 3px;
+  }
+  nav button {
+    font-size: 14px;
+  }
+}

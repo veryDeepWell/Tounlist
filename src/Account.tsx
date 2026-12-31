@@ -62,6 +62,7 @@ export default function Account() {
             placeholder="Пароль"
             aria-label="Пароль"
           />
+          <small>Вход в личную медиатеку. Регистрация закрыта.</small>
         </>
       )}
       <button disabled={busy}>
