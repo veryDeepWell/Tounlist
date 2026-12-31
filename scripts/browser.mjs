@@ -51,9 +51,18 @@ try {
       await page.getByLabel("Пауза").click();
       await page.getByLabel("Играть", { exact: true }).click();
     }
-    await page
-      .locator("audio")
-      .evaluate((a) => (a.currentTime = a.duration - 1));
+    if (i === 2) {
+      const bar = await page.getByLabel("Позиция").boundingBox();
+      const y = bar.y + bar.height / 2;
+      await page.mouse.move(bar.x + 8, y);
+      await page.mouse.down();
+      await page.mouse.move(bar.x + bar.width - 1, y, { steps: 10 });
+      await page.mouse.up();
+    } else {
+      await page
+        .locator("audio")
+        .evaluate((a) => (a.currentTime = a.duration - 1));
+    }
   }
   await page.waitForFunction(
     () => document.querySelector("audio").ended,
@@ -63,6 +72,10 @@ try {
   await page.bringToFront();
   await page.locator("summary").click();
   await expect(page.getByText("Конец очереди")).toBeVisible();
+  if (!background)
+    await expect(page.getByText(/Перемотка №2 → следующая запись/)).toHaveCount(
+      1,
+    );
   if (process.argv.includes("--cloud")) {
     await page.getByText("Проверить Supabase").click();
     await expect(page.getByText(/Auth доступен/)).toBeVisible();
@@ -111,4 +124,3 @@ try {
   await browser?.close();
   await server.close();
 }
-

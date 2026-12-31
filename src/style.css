@@ -301,3 +301,69 @@ input[type="url"] {
 .account p {
   overflow-wrap: anywhere;
 }
+
+nav,
+.load,
+.filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+nav {
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+nav button {
+  color: var(--muted);
+  border-radius: 0;
+  padding: 10px 12px;
+}
+nav button[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom: 2px solid currentColor;
+}
+.library > p {
+  margin: 12px 0;
+}
+.library input[type="search"],
+.filters select {
+  font: inherit;
+  min-width: 0;
+  background: #191d21;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px;
+  color: inherit;
+  font-size: 16px;
+}
+.library input[type="search"] {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.filters select {
+  flex: 1 1 124px;
+  font-size: 14px;
+}
+.library .track {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.library .track:disabled {
+  opacity: 0.68;
+}
+.library .track:enabled div small {
+  color: var(--accent);
+}
+.deck input[aria-label="Позиция"] {
+  touch-action: pan-y;
+  height: 20px;
+  margin: 12px 0 0;
+}
+@media (min-width: 741px) {
+  .deck {
+    align-self: start;
+    position: sticky;
+    top: 15px;
+  }
+}

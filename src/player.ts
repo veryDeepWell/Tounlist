@@ -28,3 +28,16 @@ export function clock(n: number) {
 export function nextIndex(i: number, size: number) {
   return i + 1 < size ? i + 1 : null;
 }
+
+export function seekAction(
+  time: number,
+  duration: number,
+  paused: boolean,
+  hasNext: boolean,
+) {
+  if (!Number.isFinite(time) || !Number.isFinite(duration) || duration <= 0)
+    return null;
+  const target = Math.min(duration, Math.max(0, time));
+  // The range control rounds to tenths of a second.
+  return !paused && hasNext && target >= duration - 0.1 ? "next" : target;
+}

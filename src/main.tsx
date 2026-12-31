@@ -14,10 +14,18 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { clock, nextIndex, parseSource, samples, type Track } from "./player";
+import {
+  clock,
+  nextIndex,
+  parseSource,
+  samples,
+  seekAction,
+  type Track,
+} from "./player";
 import "./style.css";
 
 const Account = lazy(() => import("./Account"));
+const Library = lazy(() => import("./Library"));
 function App() {
   const [account, setAccount] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
@@ -32,14 +40,55 @@ function App() {
   const [adding, setAdding] = useState(false);
   const [cloud, setCloud] = useState("Проверить Supabase");
   const serial = useRef(0);
+  const [library, setLibrary] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const [preview, setPreview] = useState<number | null>(null);
+  const drag = useRef(false);
+  function cancelSeek() {
+    drag.current = false;
+    setPreview(null);
+  }
+  function seek(time: number) {
+    const a = audio.current!;
+    const target = seekAction(
+      time,
+      a.duration,
+      a.paused,
+      index + 1 < queue.length,
+    );
+    if (target === null) return;
+    log(
+      "Перемотка №" +
+        (index + 1) +
+        " → " +
+        (target === "next" ? "следующая запись" : clock(target)),
+    );
+    if (target === "next") {
+      advance();
+      return;
+    }
+    a.currentTime = target;
+    setPosition(target);
+  }
   function log(msg: string) {
     const stamp = new Date().toLocaleTimeString("ru");
-    setEvents((old) => [stamp + " · " + msg, ...old].slice(0, 40));
+    const line = stamp + (document.hidden ? " · фон · " : " · ") + msg;
+    setEvents((old) => [line, ...old].slice(0, 80));
   }
   function play(i: number, items = queue) {
     const a = audio.current!,
       item = items[i];
     if (!item) return;
+    cancelSeek();
+    // Request media playback routing only where the Audio Session API exists.
+    const session = (
+      navigator as Navigator & { audioSession?: { type: string } }
+    ).audioSession;
+    try {
+      if (session && session.type !== "playback") session.type = "playback";
+    } catch {
+      log("Системный режим аудио недоступен");
+    }
     const token = ++serial.current;
     setMessage("");
     if (a.src !== item.url || a.error || a.ended) {
@@ -65,7 +114,23 @@ function App() {
     }
   }
   useEffect(() => {
-    const visibility = () => log(document.hidden ? "В фоне" : "На экране");
+    const visibility = () => {
+      const a = audio.current!;
+      log(
+        (document.hidden ? "В фоне" : "На экране") +
+          " · " +
+          clock(a.currentTime) +
+          " · " +
+          (a.paused ? "пауза" : "воспроизведение") +
+          " · readyState " +
+          a.readyState,
+      );
+    };
+    log(
+      matchMedia("(display-mode: standalone)").matches
+        ? "С домашнего экрана"
+        : "В браузере",
+    );
     document.addEventListener("visibilitychange", visibility);
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
@@ -83,7 +148,6 @@ function App() {
           },
         ],
       });
-    session.playbackState = playing ? "playing" : "paused";
     const actions: Partial<
       Record<MediaSessionAction, MediaSessionActionHandler>
     > = {
@@ -94,11 +158,7 @@ function App() {
       },
       previoustrack: () => play(index - 1),
       seekto: (e) => {
-        if (
-          e.seekTime !== undefined &&
-          Number.isFinite(audio.current!.duration)
-        )
-          audio.current!.currentTime = e.seekTime;
+        if (e.seekTime !== undefined) seek(e.seekTime);
       },
     };
     for (const k of Object.keys(actions) as MediaSessionAction[])
@@ -107,7 +167,7 @@ function App() {
       } catch {
         /* optional on iOS */
       }
-  }, [index, queue, playing]);
+  }, [index, queue]);
   function append(items: Track[]) {
     if (!items.length) return;
     setQueue([...queue, ...items]);
@@ -149,11 +209,27 @@ function App() {
               setMessage("");
               log("Играет №" + (index + 1));
             }}
-            onPause={() => setPlaying(false)}
+            onPause={(e) => {
+              if (e.currentTarget.paused && !e.currentTarget.ended) {
+                setPlaying(false);
+                log("Пауза №" + (index + 1));
+              }
+            }}
+            onSeeked={(e) =>
+              log(
+                "Позиция №" +
+                  (index + 1) +
+                  " · " +
+                  clock(e.currentTarget.currentTime),
+              )
+            }
+            onStalled={() => log("Ожидание данных №" + (index + 1))}
             onWaiting={() => log("Буферизация")}
             onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
             onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
-            onEnded={() => {
+            onEnded={(e) => {
+              if (!e.currentTarget.ended) return;
+              cancelSeek();
               log("Завершено №" + (index + 1));
               advance();
             }}
@@ -177,14 +253,25 @@ function App() {
             step=".1"
             max={Number.isFinite(duration) ? duration : 0}
             disabled={!Number.isFinite(duration)}
-            value={position}
+            value={preview ?? position}
+            onPointerDown={(e) => {
+              drag.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerCancel={cancelSeek}
+            onLostPointerCapture={cancelSeek}
+            onPointerUp={(e) => {
+              if (!drag.current) return;
+              cancelSeek();
+              seek(+e.currentTarget.value);
+            }}
             onChange={(e) => {
-              audio.current!.currentTime = +e.target.value;
-              setPosition(+e.target.value);
+              if (drag.current) setPreview(+e.target.value);
+              else seek(+e.target.value);
             }}
           />
           <div className="times">
-            <span>{clock(position)}</span>
+            <span>{clock(preview ?? position)}</span>
             <span>{clock(duration)}</span>
           </div>
           <div className="controls">
@@ -224,102 +311,139 @@ function App() {
           </label>
         </section>
         <aside>
-          <div className="row">
-            <h2>
-              <ListMusic />
-              Очередь <small>{queue.length}</small>
-            </h2>
-            <button className="add" onClick={() => setAdding(!adding)}>
-              {adding ? <X /> : <Plus />}
-              {adding ? "Закрыть" : "Добавить"}
+          <nav aria-label="Разделы плеера">
+            <button aria-pressed={!library} onClick={() => setLibrary(false)}>
+              Очередь
             </button>
-          </div>
-          {adding && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                try {
-                  append([
-                    parseSource(
-                      String(new FormData(e.currentTarget).get("url")),
-                    ),
-                  ]);
-                } catch {
-                  setMessage("Нужна прямая HTTPS-ссылка без логина и пароля.");
-                }
+            <button
+              aria-pressed={library}
+              onClick={() => {
+                setOpened(true);
+                setLibrary(true);
               }}
             >
-              <div className="row">
-                <input
-                  type="url"
-                  required
-                  name="url"
-                  placeholder="https://…"
-                  aria-label="Ссылка на аудио"
+              Медиатека
+            </button>
+          </nav>
+          {opened && (
+            <div hidden={!library}>
+              <Suspense fallback={<p>Загрузка…</p>}>
+                <Library
+                  start={(items, i) => {
+                    for (const old of queue) {
+                      if (old.url.startsWith("blob:"))
+                        URL.revokeObjectURL(old.url);
+                    }
+                    setQueue(items);
+                    setLibrary(false);
+                    setAdding(false);
+                    play(i, items);
+                  }}
                 />
-                <button>В очередь</button>
-              </div>
-              <label className="file">
-                <FolderOpen />
-                Выбрать файлы на устройстве
-                <input
-                  hidden
-                  type="file"
-                  accept="audio/*,.m4a"
-                  multiple
-                  onChange={(e) =>
-                    append(
-                      Array.from(e.target.files ?? [], (f) => ({
-                        title: f.name,
-                        artist: "На устройстве",
-                        url: URL.createObjectURL(f),
-                      })),
-                    )
-                  }
-                />
-              </label>
-              <p>
-                Только разрешённые источники. Файлы остаются на устройстве до
-                перезагрузки страницы.
-              </p>
-            </form>
+              </Suspense>
+            </div>
           )}
-          {message && <p role="alert">{message}</p>}
-          <div className="list">
-            {queue.map((t, i) => (
-              <button
-                className="track"
-                key={i}
-                aria-current={i === index}
-                onClick={() => play(i)}
-              >
-                <small>
-                  {i === index ? (
-                    <AudioLines size={18} />
-                  ) : (
-                    String(i + 1).padStart(2, "0")
-                  )}
-                </small>
-                <img src={"./art" + (i % 3) + ".png"} alt="" />
-                <div>
-                  <b>{t.title}</b>
-                  <p>{t.artist}</p>
-                </div>
-                <Play size={16} />
+          <div hidden={library}>
+            <div className="row">
+              <h2>
+                <ListMusic />В очереди <small>{queue.length}</small>
+              </h2>
+              <button className="add" onClick={() => setAdding(!adding)}>
+                {adding ? <X /> : <Plus />}
+                {adding ? "Закрыть" : "Добавить"}
               </button>
-            ))}
+            </div>
+            {adding && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  try {
+                    append([
+                      parseSource(
+                        String(new FormData(e.currentTarget).get("url")),
+                      ),
+                    ]);
+                  } catch {
+                    setMessage(
+                      "Нужна прямая HTTPS-ссылка без логина и пароля.",
+                    );
+                  }
+                }}
+              >
+                <div className="row">
+                  <input
+                    type="url"
+                    required
+                    name="url"
+                    placeholder="https://…"
+                    aria-label="Ссылка на аудио"
+                  />
+                  <button>В очередь</button>
+                </div>
+                <label className="file">
+                  <FolderOpen />
+                  Выбрать файлы на устройстве
+                  <input
+                    hidden
+                    type="file"
+                    accept="audio/*,.m4a"
+                    multiple
+                    onChange={(e) =>
+                      append(
+                        Array.from(e.target.files ?? [], (f) => ({
+                          title: f.name,
+                          artist: "На устройстве",
+                          url: URL.createObjectURL(f),
+                        })),
+                      )
+                    }
+                  />
+                </label>
+                <p>
+                  Только разрешённые источники. Файлы остаются на устройстве до
+                  перезагрузки страницы.
+                </p>
+              </form>
+            )}
+            {message && <p role="alert">{message}</p>}
+            <div className="list">
+              {queue.map((t, i) => (
+                <button
+                  className="track"
+                  key={i}
+                  aria-current={i === index}
+                  onClick={() => play(i)}
+                >
+                  <small>
+                    {i === index ? (
+                      <AudioLines size={18} />
+                    ) : (
+                      String(i + 1).padStart(2, "0")
+                    )}
+                  </small>
+                  <img src={"./art" + (i % 3) + ".png"} alt="" />
+                  <div>
+                    <b>{t.title}</b>
+                    <p>{t.artist}</p>
+                  </div>
+                  <Play size={16} />
+                </button>
+              ))}
+            </div>
+            {queue[0] === samples[0] && (
+              <p className="note">
+                Для проверки автоперехода включите первую из трёх басен{" "}
+                <a
+                  href="https://librivox.org/aesops-fables-volume-1-fables-1-25/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  LibriVox
+                </a>{" "}
+                и заблокируйте экран. После разблокировки проверьте журнал.
+              </p>
+            )}
           </div>
-          <p className="note">
-            Для проверки автоперехода включите первую из трёх басен{" "}
-            <a
-              href="https://librivox.org/aesops-fables-volume-1-fables-1-25/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              LibriVox
-            </a>{" "}
-            и заблокируйте экран. После разблокировки проверьте журнал.
-          </p>
           <details>
             <summary>
               <Activity size={18} />
