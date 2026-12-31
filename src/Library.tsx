@@ -84,6 +84,8 @@ export default function Library({
       pool.map((s) => ({
         title: s.title,
         artist: s.artist,
+        album: s.album,
+        localFile: sources.get(s.id)![0].file,
         url: URL.createObjectURL(sources.get(s.id)![0].file),
       })),
       pool.indexOf(song),

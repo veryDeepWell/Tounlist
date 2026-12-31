@@ -7,7 +7,6 @@ export default function External({
   busy,
   store,
   links,
-  widget,
   open,
 }: {
   song: Recording;
@@ -52,27 +51,17 @@ export default function External({
       </p>
       {links.map((l) => (
         <div key={l.provider} className="row bound">
-          {l.provider === "soundcloud" ? (
-            <button
-              onClick={() =>
-                open(
-                  widget === l.external_id ? "" : soundCloudLink(l.external_id),
-                )
-              }
-            >
-              {widget === l.external_id
-                ? "Закрыть виджет"
-                : "Открыть SoundCloud"}
-            </button>
-          ) : (
-            <a
-              href={"https://www.jamendo.com/track/" + jamendoId(l.external_id)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Jamendo ↗
-            </a>
-          )}
+          <a
+            href={
+              l.provider === "soundcloud"
+                ? soundCloudLink(l.external_id)
+                : "https://www.jamendo.com/track/" + jamendoId(l.external_id)
+            }
+            target="_blank"
+            rel="noreferrer"
+          >
+            {l.provider === "soundcloud" ? "SoundCloud" : "Jamendo"} ↗
+          </a>
           <button
             disabled={busy}
             onClick={() => {
@@ -84,18 +73,6 @@ export default function External({
           </button>
         </div>
       ))}
-      {widget && (
-        <iframe
-          title="SoundCloud"
-          width="100%"
-          height="166"
-          loading="lazy"
-          src={
-            "https://w.soundcloud.com/player/?auto_play=false&url=" +
-            encodeURIComponent(widget)
-          }
-        />
-      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();

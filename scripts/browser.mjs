@@ -82,6 +82,15 @@ try {
     console.log("Auth OK");
   }
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByLabel("Развернуть плеер").click();
+  await expect(page.locator(".expanded .cover")).toBeVisible();
+  await page.getByLabel("Повтор записи").click();
+  await expect(page.getByLabel("Повтор записи")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByLabel("Повтор записи").click();
+  await page.getByLabel("Свернуть плеер").click();
   await page.getByText("Аккаунт").click();
   if (process.argv.includes("--cloud"))
     await expect(page.getByLabel("Электронная почта")).toBeVisible();

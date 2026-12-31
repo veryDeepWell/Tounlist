@@ -1,4 +1,5 @@
 import { it, expect } from "vitest";
+import { rank, chosen } from "../src/ranking";
 import { soundCloudLink, jamendoId } from "../src/providers";
 import { candidate } from "../src/audius";
 import { persistentUrl, fromLink } from "../src/remote";
@@ -22,6 +23,48 @@ const result = {
   is_stream_gated: false,
   access: { stream: true },
 };
+it("ranks confirmed queue links before widgets and ignores unverified candidates", () => {
+  const track = {
+    ...song,
+    spotify_id: "a".repeat(22),
+    deezer_id: "123",
+    audius_candidate: "abc",
+  };
+  const options = rank(track, [
+    {
+      track_id: "a",
+      provider: "soundcloud",
+      external_id: "https://soundcloud.com/a/b",
+    },
+    { track_id: "other", provider: "audius", external_id: "bad" },
+    {
+      track_id: "a",
+      provider: "direct",
+      external_id: "https://example.invalid/x",
+    },
+  ]);
+  expect(options.map((o) => o.provider)).toEqual([
+    "direct",
+    "soundcloud",
+    "spotify",
+    "deezer",
+  ]);
+  expect(chosen(track, options)?.provider).toBe("direct");
+  expect(
+    chosen({ ...track, preferred_source: "deezer" }, options)?.provider,
+  ).toBe("deezer");
+  expect(
+    chosen({ ...track, preferred_source: "audius" }, options)?.provider,
+  ).toBe("direct");
+});
+it("leaves missing sources empty and never creates queue links for catalogs", () => {
+  expect(chosen(song, rank(song, []))).toBeUndefined();
+  expect(
+    rank({ ...song, spotify_id: "a".repeat(22), deezer_id: "123" }, []).every(
+      (o) => !o.link,
+    ),
+  ).toBe(true);
+});
 it("compares normalized titles but preserves version and duration", () => {
   expect(candidate(song, result)).toMatchObject({
     plausible: true,

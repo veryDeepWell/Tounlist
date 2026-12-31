@@ -23,7 +23,9 @@ try {
     album: "Test album",
     duration_ms: 98000,
     audius_candidate: "testId",
-    spotify_id: null,
+    spotify_id: "a".repeat(22),
+    cover_url: "./art2.png",
+    deezer_id: "123",
   };
   const responses = {
     tracks: [song],
@@ -48,6 +50,13 @@ try {
         token_type: "bearer",
       });
     if (url.pathname === "/auth/v1/logout") return reply({});
+    if (
+      url.hostname === "example.invalid" ||
+      url.pathname === "/v1/tracks/testId/stream"
+    )
+      return r.fulfill({ status: 404 });
+    if (url.hostname === "open.spotify.com")
+      return r.fulfill({ contentType: "text/html", body: "test embed" });
     if (url.pathname === "/v1/tracks/testId")
       return reply({
         data: {
@@ -63,6 +72,10 @@ try {
       });
     if (url.pathname.startsWith("/rest/v1/")) {
       const key = url.pathname.split("/").pop();
+      if (key === "tracks" && req.method() === "PATCH") {
+        song.preferred_source = req.postDataJSON().preferred_source;
+        return reply({ id: song.id });
+      }
       if (key === "track_sources" && req.method() === "POST") {
         const link = req.postDataJSON();
         expect(link.owner_id).toBe(user.id);
@@ -90,6 +103,17 @@ try {
   await page.getByText("Test title", { exact: true }).click({ timeout: 8000 });
   await expect(button("Искать в Jamendo")).toBeDisabled();
   await expect(button("Привязать Audius")).toBeEnabled();
+  await expect(page.locator(".albumHead img")).toHaveAttribute(
+    "src",
+    "./art2.png",
+  );
+  await button("Открыть Spotify").click();
+  await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
+  await button("К источникам").click();
+  await page.locator(".choice").filter({ hasText: "Deezer" }).click();
+  await expect(page.getByText("Ваш выбор · Deezer")).toBeVisible();
+  await button("Авто").click();
+  await expect(page.getByText("Автовыбор · Spotify")).toBeVisible();
   for (const address of ["https://soundcloud.com/test/track", "123"]) {
     await page.getByLabel("Ссылка SoundCloud или ID Jamendo").fill(address);
     await button("Сохранить привязку").click();
@@ -104,6 +128,11 @@ try {
   await button("К списку").click();
   await page.getByLabel("Источник", { exact: true }).selectOption("ready");
   await expect(button("Слушать")).toBeVisible();
+  responses.track_sources.push({
+    track_id: "song",
+    provider: "direct",
+    external_id: "https://example.invalid/broken.mp3",
+  });
   await page.reload();
   await page
     .getByLabel("Источник", { exact: true })
@@ -112,6 +141,17 @@ try {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     375,
   );
+  await button("Слушать").click();
+  await page.locator("summary").click();
+  await expect(page.getByText(/Резервный источник · Audius/)).toHaveCount(1);
+  await expect(page.getByText("Конец очереди")).toBeVisible();
+  await button("Развернуть плеер").click();
+  await expect(page.locator(".expanded .cover")).toHaveAttribute(
+    "src",
+    "./art2.png",
+  );
+  await button("Источники").click();
+  await expect(page.getByText("Автовыбор · Прямая ссылка")).toBeVisible();
   await button("Мой аккаунт").click();
   await button("Выйти").click();
   await expect(button("Аккаунт")).toBeVisible();

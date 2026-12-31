@@ -3,6 +3,12 @@ export type Track = {
   artist: string;
   url: string;
   personal?: boolean;
+  localFile?: File;
+  cover?: string | null;
+  album?: string;
+  source?: string;
+  recordingId?: string;
+  alternatives?: { source: string; url: string }[];
 };
 export const samples: Track[] = [
   "The Fox and the Grapes",

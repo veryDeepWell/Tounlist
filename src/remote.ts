@@ -5,6 +5,9 @@ export type Recording = Lookup & {
   id: string;
   spotify_id: string | null;
   album: string;
+  cover_url?: string | null;
+  deezer_id?: string | null;
+  preferred_source?: import("./ranking").Provider | null;
   audius_candidate: string | null;
 };
 export type Link = {
@@ -24,7 +27,7 @@ export async function fetchLibrary(owner: string) {
     db
       .from("tracks")
       .select(
-        "id,spotify_id,title,artists,album,duration_ms,isrc,audius_candidate",
+        "id,spotify_id,title,artists,album,duration_ms,isrc,audius_candidate,cover_url,deezer_id,preferred_source",
       )
       .eq("owner_id", owner)
       .order("title")
@@ -70,6 +73,10 @@ export function fromLink(track: Recording, link: Link): Track {
     title: track.title,
     artist: track.artists.join(", "),
     personal: true,
+    cover: track.cover_url,
+    album: track.album,
+    recordingId: track.id,
+    source: link.provider === "direct" ? "Прямая ссылка" : "Audius",
   };
   if (link.provider === "direct")
     return { ...base, url: persistentUrl(link.external_id) };
@@ -83,6 +90,19 @@ export function fromLink(track: Recording, link: Link): Track {
     url: "https://api.audius.co/v1/tracks/" + link.external_id + "/stream",
     artist: base.artist + " · Audius",
   };
+}
+export async function prefer(
+  song: Recording,
+  provider: Recording["preferred_source"],
+) {
+  if (!db) throw Error();
+  const { error } = await db
+    .from("tracks")
+    .update({ preferred_source: provider })
+    .eq("id", song.id)
+    .select("id")
+    .single();
+  if (error) throw error;
 }
 export async function changeLink(
   owner: string,

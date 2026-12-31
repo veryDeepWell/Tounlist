@@ -2,6 +2,10 @@ import { createRoot } from "react-dom/client";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   AudioLines,
+  Shuffle,
+  Repeat1,
+  ChevronUp,
+  Radio,
   UserRound,
   LibraryBig,
   Heart,
@@ -26,13 +30,18 @@ import {
   seekAction,
   type Track,
 } from "./player";
+import Artwork from "./Artwork";
 import "./style.css";
+import "./playing.css";
 
 const Account = lazy(() => import("./Account"));
 const Library = lazy(() => import("./Library"));
 const Personal = lazy(() => import("./Personal"));
 import { db } from "./cloud";
 function App() {
+  const [expanded, expand] = useState(false);
+  const [request, requestSources] = useState<string>();
+  const [repeat, setRepeat] = useState(false);
   const [widget, setWidget] = useState("");
   function open(url: string) {
     if (url) audio.current?.pause();
@@ -45,6 +54,65 @@ function App() {
   const [queue, setQueue] = useState(samples);
   const [index, setIndex] = useState(0);
   const current = queue[index];
+  const [embedded, setEmbedded] = useState<{ file: File; url: string }>();
+  const cover =
+    current.cover ??
+    (embedded && embedded.file === current.localFile
+      ? embedded.url
+      : undefined);
+  useEffect(() => {
+    const file = current.localFile;
+    if (!file) return;
+    let active = true,
+      url = "";
+    import("music-metadata")
+      .then((m) => m.parseBlob(file))
+      .then(({ common }) => {
+        const pic = common.picture?.[0];
+        if (!active || !pic || !/^image\/(jpeg|png|webp)$/.test(pic.format))
+          return;
+        url = URL.createObjectURL(
+          new Blob([new Uint8Array(pic.data)], { type: pic.format }),
+        );
+        setEmbedded({ file, url });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+      setEmbedded(undefined);
+    };
+  }, [current.localFile]);
+  function shuffle() {
+    const next = queue.slice(index + 1);
+    for (let i = next.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [next[i], next[j]] = [next[j], next[i]];
+    }
+    setQueue([...queue.slice(0, index + 1), ...next]);
+  }
+  function fallback() {
+    const [alt, ...rest] = current.alternatives ?? [];
+    if (!alt) return false;
+    const next = [...queue];
+    next[index] = { ...current, ...alt, alternatives: rest };
+    setQueue(next);
+    log("Резервный источник · " + alt.source);
+    play(index, next);
+    return true;
+  }
+  useEffect(() => {
+    if (!expanded) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") expand(false);
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", close);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", close);
+    };
+  }, [expanded]);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(NaN);
@@ -63,6 +131,8 @@ function App() {
     const sub = db?.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id;
       if (active && active !== id) {
+        expand(false);
+        requestSources(undefined);
         setWidget("");
         if (privateQueue.current) {
           const a = audio.current!;
@@ -205,14 +275,19 @@ function App() {
     const session = navigator.mediaSession;
     if ("MediaMetadata" in window)
       session.metadata = new MediaMetadata({
-        ...current,
-        artwork: [
-          {
-            src: new URL("./art" + (index % 3) + ".png", location.href).href,
-            sizes: "640x640",
-            type: "image/png",
-          },
-        ],
+        title: current.title,
+        artist: current.artist,
+        album: current.album,
+        artwork: cover
+          ? [{ src: cover }]
+          : [
+              {
+                src: new URL("./art" + (index % 3) + ".png", location.href)
+                  .href,
+                sizes: "640x640",
+                type: "image/png",
+              },
+            ],
       });
     const actions: Partial<
       Record<MediaSessionAction, MediaSessionActionHandler>
@@ -233,7 +308,7 @@ function App() {
       } catch {
         /* optional on iOS */
       }
-  }, [index, queue]);
+  }, [index, queue, cover]);
   function append(items: Track[]) {
     if (!items.length) return;
     setQueue([...queue, ...items]);
@@ -266,18 +341,55 @@ function App() {
         </Suspense>
       )}
       <article>
-        <section className="deck">
+        <section
+          className={expanded ? "deck expanded" : "deck"}
+          aria-label="Плеер"
+        >
+          {expanded && (
+            <div className="playHead">
+              <button
+                autoFocus
+                aria-label="Свернуть плеер"
+                onClick={() => expand(false)}
+              >
+                <ChevronDown />
+              </button>
+              <span>
+                Сейчас играет
+                <small>
+                  {index + 1} из {queue.length}
+                </small>
+              </span>
+              <button
+                aria-label="Показать очередь"
+                onClick={() => {
+                  expand(false);
+                  setPersonal(false);
+                  setLibrary(false);
+                  window.scrollTo(0, 0);
+                }}
+              >
+                <ListMusic />
+              </button>
+            </div>
+          )}
           <div className="now">
-            <img
-              className="cover"
-              src={"./art" + (index % 3) + ".png"}
-              alt=""
-            />
+            <Artwork className="cover" url={cover} index={index} />
             <div className="meta">
               <b>{current.title}</b>
               <p>{current.artist}</p>
+              {expanded && current.album && <small>{current.album}</small>}
             </div>
           </div>
+          {!expanded && (
+            <button
+              className="expandButton"
+              aria-label="Развернуть плеер"
+              onClick={() => expand(true)}
+            >
+              <ChevronUp />
+            </button>
+          )}
           <div className="transport">
             <audio
               ref={audio}
@@ -309,6 +421,10 @@ function App() {
                 if (!e.currentTarget.ended) return;
                 cancelSeek();
                 log("Завершено №" + (index + 1));
+                if (repeat) {
+                  play(index);
+                  return;
+                }
                 advance();
               }}
               onError={(e) => {
@@ -320,6 +436,7 @@ function App() {
                     " · MediaError " +
                     e.currentTarget.error.code,
                 );
+                if (fallback()) return;
                 setMessage("Источник №" + (index + 1) + " недоступен.");
                 advance();
               }}
@@ -366,6 +483,16 @@ function App() {
               <span>{clock(duration)}</span>
             </div>
             <div className="controls">
+              {expanded && (
+                <button
+                  className="mode"
+                  disabled={queue.length - index < 3}
+                  aria-label="Перемешать оставшиеся записи"
+                  onClick={shuffle}
+                >
+                  <Shuffle />
+                </button>
+              )}
               <button
                 aria-label="Назад"
                 disabled={!index}
@@ -387,8 +514,43 @@ function App() {
               >
                 <SkipForward />
               </button>
+              {expanded && (
+                <button
+                  className="mode"
+                  aria-label="Повтор записи"
+                  aria-pressed={repeat}
+                  onClick={() => setRepeat(!repeat)}
+                >
+                  <Repeat1 />
+                </button>
+              )}
             </div>
           </div>
+          {expanded && (
+            <div className="playingSource">
+              <Radio size={18} />
+              <span>
+                {current.source ??
+                  (current.url.startsWith("blob:")
+                    ? "На устройстве"
+                    : new URL(current.url).hostname)}
+              </span>
+              {current.recordingId && (
+                <button
+                  className="add"
+                  onClick={() => {
+                    expand(false);
+                    setLibrary(false);
+                    setPersonal(true);
+                    requestSources(current.recordingId);
+                  }}
+                >
+                  Источники
+                </button>
+              )}
+              {message && <p role="alert">{message}</p>}
+            </div>
+          )}
           <label className="volume">
             <Volume2 size={17} />
             <input
@@ -440,7 +602,7 @@ function App() {
               Медиатека
             </button>
             <div className="sleeve">
-              <img src={"./art" + (index % 3) + ".png"} alt="" />
+              <Artwork url={cover} index={index} />
               <b>{current.title}</b>
               <p>{current.artist}</p>
             </div>
@@ -466,6 +628,8 @@ function App() {
             <div hidden={!personal}>
               <Suspense fallback={<p>Загрузка…</p>}>
                 <Personal
+                  request={request}
+                  handled={() => requestSources(undefined)}
                   widget={widget}
                   open={open}
                   key={owner}
@@ -568,7 +732,7 @@ function App() {
                       String(i + 1).padStart(2, "0")
                     )}
                   </small>
-                  <img src={"./art" + (i % 3) + ".png"} alt="" />
+                  <Artwork url={t.cover} index={i} />
                   <div>
                     <b>{t.title}</b>
                     <p>{t.artist}</p>

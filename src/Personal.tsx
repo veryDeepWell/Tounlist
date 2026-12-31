@@ -12,15 +12,22 @@ import {
 } from "./remote";
 import { inspectCandidate, searchAudius, type Candidate } from "./audius";
 
+import Artwork from "./Artwork";
+import { rank, chosen } from "./ranking";
+import { prefer } from "./remote";
 import External from "./External";
 type Start = (queue: Track[], position: number) => void;
 export default function Personal({
   owner,
+  request,
+  handled,
   widget,
   open,
   start,
 }: {
   owner: string;
+  request?: string;
+  handled: () => void;
   widget: string;
   open: (url: string) => void;
   start: Start;
@@ -47,6 +54,13 @@ export default function Personal({
       active = false;
     };
   }, [owner, revision]);
+  useEffect(() => {
+    if (request && library) {
+      select(library.tracks.find((t) => t.id === request));
+      handled();
+      window.scrollTo(0, 0);
+    }
+  }, [request, library, handled]);
   if (error)
     return (
       <>
@@ -60,13 +74,14 @@ export default function Personal({
     );
   if (!library) return <p role="status">Загружаем плейлисты…</p>;
   const byId = new Map(library.tracks.map((t) => [t.id, t]));
-  const ready = new Map(
-    library.sources
-      .filter((l) => l.provider === "direct" || l.provider === "audius")
-      .map((l) => [l.track_id, l]),
+  const options = new Map(
+    library.tracks.map((t) => [t.id, rank(t, library.sources)]),
   );
-  for (const l of library.sources)
-    if (l.provider === "direct") ready.set(l.track_id, l);
+  const ready = new Map<string, Link>();
+  for (const t of library.tracks) {
+    const pick = chosen(t, options.get(t.id)!);
+    if (pick?.link) ready.set(t.id, pick.link);
+  }
   const matches = (
     list
       ? library.positions
@@ -86,23 +101,33 @@ export default function Personal({
   );
   const playable = matches.filter((t) => ready.has(t.id));
   const external = new Set(
-    library.sources
-      .filter((l) => l.provider === "soundcloud" || l.provider === "jamendo")
-      .map((l) => l.track_id),
+    matches
+      .filter((t) => options.get(t.id)!.some((o) => !o.link))
+      .map((t) => t.id),
   );
   const rows =
-    filter === "external"
-      ? matches.filter((t) => external.has(t.id))
-      : filter === "ready"
-        ? playable
-        : filter === "candidates"
-          ? candidates
-          : matches;
+    filter === "deezer"
+      ? matches.filter((t) => t.deezer_id)
+      : filter === "missing"
+        ? matches.filter((t) => !ready.has(t.id))
+        : filter === "external"
+          ? matches.filter((t) => external.has(t.id))
+          : filter === "ready"
+            ? playable
+            : filter === "candidates"
+              ? candidates
+              : matches;
+  function queued(t: Recording) {
+    const link = ready.get(t.id)!;
+    const track = fromLink(t, link);
+    const alternatives = options.get(t.id)!.flatMap((o) => {
+      if (!o.link || o.provider === link.provider) return [];
+      return [{ source: o.label, url: fromLink(t, o.link).url }];
+    });
+    return { ...track, alternatives };
+  }
   function listen(t: Recording) {
-    start(
-      playable.map((item) => fromLink(item, ready.get(item.id)!)),
-      playable.indexOf(t),
-    );
+    start(playable.map(queued), playable.indexOf(t));
   }
   if (selected)
     return (
@@ -111,6 +136,34 @@ export default function Personal({
         widget={widget}
         open={open}
         song={selected}
+        choose={async (provider) => {
+          await prefer(selected, provider);
+          const updated = { ...selected, preferred_source: provider };
+          select(updated);
+          setLibrary(
+            (old) =>
+              old && {
+                ...old,
+                tracks: old.tracks.map((t) =>
+                  t.id === updated.id ? updated : t,
+                ),
+              },
+          );
+        }}
+        listen={() => listen(selected)}
+        move={(offset) => {
+          const index = rows.indexOf(selected);
+          const next = rows[index + offset];
+          if (index >= 0 && next) {
+            open("");
+            select(next);
+            window.scrollTo(0, 0);
+          }
+        }}
+        previous={rows.indexOf(selected) > 0}
+        next={
+          rows.includes(selected) && rows.indexOf(selected) < rows.length - 1
+        }
         back={() => {
           open("");
           select(undefined);
@@ -175,6 +228,12 @@ export default function Personal({
             onChange={(e) => setFilter(e.target.value)}
           >
             <option value="">Все записи · {matches.length}</option>
+            <option value="deezer">
+              Deezer · {matches.filter((t) => t.deezer_id).length}
+            </option>
+            <option value="missing">
+              Без очереди · {matches.length - playable.length}
+            </option>
             <option value="candidates">Кандидаты · {candidates.length}</option>
             <option value="external">
               Внешние · {matches.filter((t) => external.has(t.id)).length}
@@ -182,14 +241,12 @@ export default function Personal({
             <option value="ready">Для очереди · {playable.length}</option>
           </select>
         </div>
-        {filter !== "external" &&
-          filter !== "candidates" &&
-          playable.length > 0 && (
-            <button className="add" onClick={() => listen(playable[0])}>
-              <Play size={16} />
-              Слушать
-            </button>
-          )}
+        {(filter === "" || filter === "ready") && playable.length > 0 && (
+          <button className="add" onClick={() => listen(playable[0])}>
+            <Play size={16} />
+            Слушать
+          </button>
+        )}
       </div>
       <p>
         Откройте трек для поиска и привязки источника. В очередь попадают только
@@ -214,16 +271,16 @@ export default function Personal({
                 window.scrollTo(0, 0);
               }}
             >
-              <span
-                className="disc"
-                style={{ backgroundPosition: (i % 3) * 50 + "% center" }}
-              >
-                <Play size={14} />
-              </span>
+              <Artwork url={t.cover_url} index={i} />
               <div>
                 <b>{t.title}</b>
                 <p>{t.artists.join(", ")}</p>
-                {external.has(t.id) && <small>Внешняя ссылка </small>}
+                {options.get(t.id)!.length > 0 && (
+                  <small>
+                    {chosen(t, options.get(t.id)!)?.label} · вариантов{" "}
+                    {options.get(t.id)!.length}{" "}
+                  </small>
+                )}
                 {t.audius_candidate && !ready.has(t.id) && (
                   <small>Проверить Audius</small>
                 )}
@@ -240,6 +297,11 @@ export default function Personal({
 }
 
 function Sources({
+  choose,
+  listen,
+  move,
+  previous,
+  next,
   widget,
   open,
   song,
@@ -249,6 +311,11 @@ function Sources({
   save,
 }: {
   song: Recording;
+  choose: (p: Recording["preferred_source"]) => Promise<void>;
+  listen: () => void;
+  move: (offset: number) => void;
+  previous: boolean;
+  next: boolean;
   widget: string;
   open: (url: string) => void;
   links: Link[];
@@ -256,6 +323,8 @@ function Sources({
   play: (track: Track) => void;
   save: (link: Link, action: "add" | "replace" | "remove") => Promise<void>;
 }) {
+  const options = rank(song, links);
+  const active = chosen(song, options);
   const [results, setResults] = useState<Candidate[]>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -287,8 +356,20 @@ function Sources({
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [song]);
+  }, [song.id, song.audius_candidate]);
   const query = encodeURIComponent(song.artists[0] + " " + song.title);
+  async function pick(provider: Recording["preferred_source"]) {
+    setBusy(true);
+    open("");
+    setNotice("");
+    try {
+      await choose(provider);
+    } catch {
+      setNotice("Не удалось сохранить выбор. Повторите попытку.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function store(link: Link, remove = false) {
     setBusy(true);
     setNotice("");
@@ -313,14 +394,140 @@ function Sources({
   }
   return (
     <section className="library sources">
-      <button className="add" onClick={back}>
-        <ArrowLeft size={16} />К списку
-      </button>
-      <h2>{song.title}</h2>
-      <p>
-        {song.artists.join(", ")} · {song.album} ·{" "}
-        {clock(song.duration_ms / 1000)}
-      </p>
+      <div className="row">
+        <button className="add" onClick={back}>
+          <ArrowLeft size={16} />К списку
+        </button>
+        <div className="load">
+          <button
+            aria-label="Предыдущий трек"
+            disabled={!previous}
+            onClick={() => move(-1)}
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <button
+            aria-label="Следующий трек"
+            disabled={!next}
+            onClick={() => move(1)}
+          >
+            <ChevronRight size={20} />
+          </button>
+        </div>
+      </div>
+      <div className="albumHead">
+        <Artwork url={song.cover_url} />
+        <div>
+          <h2>{song.title}</h2>
+          <p>
+            {song.artists.join(", ")} · {song.album} ·{" "}
+            {clock(song.duration_ms / 1000)}
+          </p>
+        </div>
+      </div>
+      {active && (
+        <section className="picker">
+          <div className="row">
+            <h3>Источники · {options.length}</h3>
+            <button
+              className="add"
+              aria-pressed={
+                !options.some((o) => o.provider === song.preferred_source)
+              }
+              disabled={busy}
+              onClick={() => pick(null)}
+            >
+              Авто
+            </button>
+          </div>
+          {options.map((o) => (
+            <button
+              key={o.provider}
+              disabled={busy}
+              className="choice"
+              aria-pressed={active === o}
+              onClick={() => pick(o.provider)}
+            >
+              <span>
+                <b>{o.label}</b>
+                <small>{o.reason}</small>
+              </span>
+              {active === o ? "✓" : ""}
+            </button>
+          ))}
+          <p>
+            {song.preferred_source === active.provider
+              ? "Ваш выбор"
+              : "Автовыбор"}{" "}
+            · {active.label}
+          </p>
+          {active.link ? (
+            <button className="action" onClick={listen}>
+              Слушать в очереди
+            </button>
+          ) : active.embed ? (
+            <button
+              className="action"
+              onClick={() => open(widget === active.embed ? "" : active.embed!)}
+            >
+              {widget === active.embed
+                ? "Закрыть виджет"
+                : "Открыть " + active.label}
+            </button>
+          ) : (
+            <a
+              className="action"
+              target="_blank"
+              rel="noreferrer"
+              href={active.page}
+            >
+              Открыть {active.label} ↗
+            </a>
+          )}
+          {widget && widget === active.embed && (
+            <div className="widgetView">
+              <div className="row">
+                <b>{active.label}</b>
+                <button className="add" onClick={() => open("")}>
+                  К источникам
+                </button>
+              </div>
+              <Artwork url={song.cover_url} className="widgetCover" />
+              <div>
+                <h2>{song.title}</h2>
+                <p>{song.artists.join(", ")}</p>
+              </div>
+              <iframe
+                title={active.label}
+                allow="encrypted-media; fullscreen; picture-in-picture"
+                src={
+                  widget.startsWith("spotify:")
+                    ? "https://open.spotify.com/embed/track/" +
+                      encodeURIComponent(widget.slice(8))
+                    : "https://w.soundcloud.com/player/?auto_play=false&url=" +
+                      encodeURIComponent(widget)
+                }
+              />
+              <div className="row">
+                <button disabled={!previous} onClick={() => move(-1)}>
+                  Назад
+                </button>
+                <a target="_blank" rel="noreferrer" href={active.page}>
+                  На сайте ↗
+                </a>
+                <button disabled={!next} onClick={() => move(1)}>
+                  Далее
+                </button>
+              </div>
+            </div>
+          )}
+          <p>
+            Сначала выбирается источник для очереди, затем ваши привязки и
+            каталоги. Виджеты запускаются отдельно. Доступ и длину записи
+            определяет сервис.
+          </p>
+        </section>
+      )}
       <div className="load">
         {song.spotify_id && (
           <a
@@ -361,10 +568,6 @@ function Sources({
             </button>
           </div>
         ))}
-      {links.some((l) => l.provider === "direct") &&
-        links.some((l) => l.provider === "audius") && (
-          <p>В очереди приоритет у прямой ссылки.</p>
-        )}
       <p role="status">{notice}</p>
       <button
         className="add"
