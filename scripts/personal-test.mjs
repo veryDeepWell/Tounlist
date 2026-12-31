@@ -66,7 +66,13 @@ try {
       if (key === "track_sources" && req.method() === "POST") {
         const link = req.postDataJSON();
         expect(link.owner_id).toBe(user.id);
-        expect(link.external_id).toBe("testId");
+        expect(link.external_id).toBe(
+          {
+            audius: "testId",
+            soundcloud: "https://soundcloud.com/test/track",
+            jamendo: "123",
+          }[link.provider],
+        );
         responses.track_sources.push(link);
         return reply({ track_id: "song" });
       }
@@ -82,9 +88,21 @@ try {
   await page.getByLabel("Пароль").fill("offline-test-value");
   await button("Войти").click();
   await page.getByText("Test title", { exact: true }).click({ timeout: 8000 });
+  await expect(button("Искать в Jamendo")).toBeDisabled();
+  await expect(button("Привязать Audius")).toBeEnabled();
+  for (const address of ["https://soundcloud.com/test/track", "123"]) {
+    await page.getByLabel("Ссылка SoundCloud или ID Jamendo").fill(address);
+    await button("Сохранить привязку").click();
+    await expect(button("Отвязать")).toHaveCount(address === "123" ? 2 : 1);
+  }
+  await button("К списку").click();
+  await expect(button("Слушать")).toHaveCount(0);
+  await page.getByLabel("Источник", { exact: true }).selectOption("external");
+  await page.getByText("Test title", { exact: true }).click();
   await button("Привязать Audius").click({ timeout: 8000 });
   await expect(page.getByText("Источник сохранён в медиатеке")).toBeVisible();
   await button("К списку").click();
+  await page.getByLabel("Источник", { exact: true }).selectOption("ready");
   await expect(button("Слушать")).toBeVisible();
   await page.reload();
   await page

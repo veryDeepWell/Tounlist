@@ -9,7 +9,7 @@ export type Recording = Lookup & {
 };
 export type Link = {
   track_id: string;
-  provider: "direct" | "audius";
+  provider: "direct" | "audius" | "soundcloud" | "jamendo";
   external_id: string;
 };
 export type List = { id: string; name: string };
@@ -73,7 +73,11 @@ export function fromLink(track: Recording, link: Link): Track {
   };
   if (link.provider === "direct")
     return { ...base, url: persistentUrl(link.external_id) };
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(link.external_id)) throw Error();
+  if (
+    link.provider !== "audius" ||
+    !/^[a-zA-Z0-9_-]{1,64}$/.test(link.external_id)
+  )
+    throw Error();
   return {
     ...base,
     url: "https://api.audius.co/v1/tracks/" + link.external_id + "/stream",

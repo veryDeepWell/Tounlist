@@ -2,6 +2,10 @@ import { createRoot } from "react-dom/client";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   AudioLines,
+  UserRound,
+  LibraryBig,
+  Heart,
+  ListEnd,
   Play,
   Pause,
   SkipBack,
@@ -29,6 +33,11 @@ const Library = lazy(() => import("./Library"));
 const Personal = lazy(() => import("./Personal"));
 import { db } from "./cloud";
 function App() {
+  const [widget, setWidget] = useState("");
+  function open(url: string) {
+    if (url) audio.current?.pause();
+    setWidget(url);
+  }
   const [owner, setOwner] = useState<string>();
   const [personal, setPersonal] = useState(false);
   const [account, setAccount] = useState(false);
@@ -54,6 +63,7 @@ function App() {
     const sub = db?.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id;
       if (active && active !== id) {
+        setWidget("");
         if (privateQueue.current) {
           const a = audio.current!;
           ++serial.current;
@@ -98,6 +108,11 @@ function App() {
     drag.current = false;
     setPreview(null);
   }
+  function pointerTime(e: React.PointerEvent<HTMLInputElement>) {
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - left - 5) / Math.max(1, width - 10);
+    return Math.max(0, Math.min(1, ratio)) * duration;
+  }
   function seek(time: number) {
     const a = audio.current!;
     const target = seekAction(
@@ -129,6 +144,7 @@ function App() {
     const a = audio.current!,
       item = items[i];
     if (!item) return;
+    setWidget("");
     cancelSeek();
     // Request media playback routing only where the Audio Session API exists.
     const session = (
@@ -225,6 +241,10 @@ function App() {
     setMessage("");
     log("Добавлено записей · " + items.length);
   }
+  useEffect(() => {
+    if (!personal) setWidget("");
+  }, [personal]);
+  const toggle = () => (playing ? audio.current!.pause() : play(index));
   return (
     <main>
       <header>
@@ -236,6 +256,7 @@ function App() {
           aria-expanded={account}
           onClick={() => setAccount(!account)}
         >
+          <UserRound />
           {account ? "Скрыть" : owner ? "Мой аккаунт" : "Аккаунт"}
         </button>
       </header>
@@ -246,106 +267,127 @@ function App() {
       )}
       <article>
         <section className="deck">
-          <img className="cover" src={"./art" + (index % 3) + ".png"} alt="" />
-          <div className="meta">
-            <h1>{current.title}</h1>
-            <p>{current.artist}</p>
+          <div className="now">
+            <img
+              className="cover"
+              src={"./art" + (index % 3) + ".png"}
+              alt=""
+            />
+            <div className="meta">
+              <b>{current.title}</b>
+              <p>{current.artist}</p>
+            </div>
           </div>
-          <audio
-            ref={audio}
-            preload="none"
-            onPlaying={() => {
-              setPlaying(true);
-              setMessage("");
-              log("Играет №" + (index + 1));
-            }}
-            onPause={(e) => {
-              if (e.currentTarget.paused && !e.currentTarget.ended) {
-                setPlaying(false);
-                log("Пауза №" + (index + 1));
+          <div className="transport">
+            <audio
+              ref={audio}
+              preload="none"
+              onPlaying={() => {
+                setPlaying(true);
+                setMessage("");
+                log("Играет №" + (index + 1));
+              }}
+              onPause={(e) => {
+                if (e.currentTarget.paused && !e.currentTarget.ended) {
+                  setPlaying(false);
+                  log("Пауза №" + (index + 1));
+                }
+              }}
+              onSeeked={(e) =>
+                log(
+                  "Позиция №" +
+                    (index + 1) +
+                    " · " +
+                    clock(e.currentTarget.currentTime),
+                )
               }
-            }}
-            onSeeked={(e) =>
-              log(
-                "Позиция №" +
-                  (index + 1) +
-                  " · " +
-                  clock(e.currentTarget.currentTime),
-              )
-            }
-            onStalled={() => log("Ожидание данных №" + (index + 1))}
-            onWaiting={() => log("Буферизация")}
-            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
-            onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
-            onEnded={(e) => {
-              if (!e.currentTarget.ended) return;
-              cancelSeek();
-              log("Завершено №" + (index + 1));
-              advance();
-            }}
-            onError={(e) => {
-              if (!e.currentTarget.error) return;
-              setPlaying(false);
-              log(
-                "Ошибка №" +
-                  (index + 1) +
-                  " · MediaError " +
-                  e.currentTarget.error.code,
-              );
-              setMessage("Источник №" + (index + 1) + " недоступен.");
-              advance();
-            }}
-          />
-          <input
-            aria-label="Позиция"
-            type="range"
-            min={0}
-            step=".1"
-            max={Number.isFinite(duration) ? duration : 0}
-            disabled={!Number.isFinite(duration)}
-            value={preview ?? position}
-            onPointerDown={(e) => {
-              drag.current = true;
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }}
-            onPointerCancel={cancelSeek}
-            onLostPointerCapture={cancelSeek}
-            onPointerUp={(e) => {
-              if (!drag.current) return;
-              cancelSeek();
-              seek(+e.currentTarget.value);
-            }}
-            onChange={(e) => {
-              if (drag.current) setPreview(+e.target.value);
-              else seek(+e.target.value);
-            }}
-          />
-          <div className="times">
-            <span>{clock(preview ?? position)}</span>
-            <span>{clock(duration)}</span>
-          </div>
-          <div className="controls">
-            <button
-              aria-label="Назад"
-              disabled={!index}
-              onClick={() => play(index - 1)}
-            >
-              <SkipBack />
-            </button>
-            <button
-              className="primary"
-              aria-label={playing ? "Пауза" : "Играть"}
-              onClick={() => (playing ? audio.current!.pause() : play(index))}
-            >
-              {playing ? <Pause /> : <Play />}
-            </button>
-            <button
-              aria-label="Далее"
-              disabled={index === queue.length - 1}
-              onClick={advance}
-            >
-              <SkipForward />
-            </button>
+              onStalled={() => log("Ожидание данных №" + (index + 1))}
+              onWaiting={() => log("Буферизация")}
+              onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+              onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
+              onEnded={(e) => {
+                if (!e.currentTarget.ended) return;
+                cancelSeek();
+                log("Завершено №" + (index + 1));
+                advance();
+              }}
+              onError={(e) => {
+                if (!e.currentTarget.error) return;
+                setPlaying(false);
+                log(
+                  "Ошибка №" +
+                    (index + 1) +
+                    " · MediaError " +
+                    e.currentTarget.error.code,
+                );
+                setMessage("Источник №" + (index + 1) + " недоступен.");
+                advance();
+              }}
+            />
+            <div className="progress">
+              <span>{clock(preview ?? position)}</span>
+              <input
+                style={
+                  {
+                    "--done":
+                      (duration
+                        ? ((preview ?? position) / duration) * 100
+                        : 0) + "%",
+                  } as React.CSSProperties
+                }
+                aria-label="Позиция"
+                type="range"
+                min={0}
+                step=".1"
+                max={Number.isFinite(duration) ? duration : 0}
+                disabled={!Number.isFinite(duration)}
+                value={preview ?? position}
+                onPointerDown={(e) => {
+                  if (!e.isPrimary || e.button !== 0) return;
+                  e.preventDefault();
+                  drag.current = true;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setPreview(pointerTime(e));
+                }}
+                onPointerMove={(e) => {
+                  if (drag.current && e.isPrimary) setPreview(pointerTime(e));
+                }}
+                onPointerCancel={cancelSeek}
+                onLostPointerCapture={cancelSeek}
+                onPointerUp={(e) => {
+                  if (!drag.current || !e.isPrimary) return;
+                  cancelSeek();
+                  seek(pointerTime(e));
+                }}
+                onChange={(e) => {
+                  if (!drag.current) seek(+e.target.value);
+                }}
+              />
+              <span>{clock(duration)}</span>
+            </div>
+            <div className="controls">
+              <button
+                aria-label="Назад"
+                disabled={!index}
+                onClick={() => play(index - 1)}
+              >
+                <SkipBack />
+              </button>
+              <button
+                className="primary"
+                aria-label={playing ? "Пауза" : "Играть"}
+                onClick={() => (playing ? audio.current!.pause() : play(index))}
+              >
+                {playing ? <Pause /> : <Play />}
+              </button>
+              <button
+                aria-label="Далее"
+                disabled={index === queue.length - 1}
+                onClick={advance}
+              >
+                <SkipForward />
+              </button>
+            </div>
           </div>
           <label className="volume">
             <Volume2 size={17} />
@@ -369,6 +411,7 @@ function App() {
                 setPersonal(false);
               }}
             >
+              <ListEnd />
               Очередь
             </button>
             <button
@@ -382,6 +425,7 @@ function App() {
                 }
               }}
             >
+              <Heart />
               Моя музыка
             </button>
             <button
@@ -392,13 +436,42 @@ function App() {
                 setLibrary(true);
               }}
             >
+              <LibraryBig />
               Медиатека
             </button>
+            <div className="sleeve">
+              <img src={"./art" + (index % 3) + ".png"} alt="" />
+              <b>{current.title}</b>
+              <p>{current.artist}</p>
+            </div>
           </nav>
+          {!library && !personal && (
+            <div className="hero">
+              <small>{playing ? "Сейчас играет" : "Выбрано в очереди"}</small>
+              <h1>{current.title}</h1>
+              <p>{current.artist}</p>
+              <button
+                aria-label={
+                  playing
+                    ? "Остановить воспроизведение"
+                    : "Начать воспроизведение"
+                }
+                onClick={toggle}
+              >
+                {playing ? <Pause /> : <Play />}
+              </button>
+            </div>
+          )}
           {owner ? (
             <div hidden={!personal}>
               <Suspense fallback={<p>Загрузка…</p>}>
-                <Personal key={owner} owner={owner} start={start} />
+                <Personal
+                  widget={widget}
+                  open={open}
+                  key={owner}
+                  owner={owner}
+                  start={start}
+                />
               </Suspense>
             </div>
           ) : (
@@ -419,7 +492,8 @@ function App() {
           <div hidden={library || personal}>
             <div className="row">
               <h2>
-                <ListMusic />В очереди <small>{queue.length}</small>
+                <ListMusic />
+                Очередь <small>{queue.length}</small>
               </h2>
               <button className="add" onClick={() => setAdding(!adding)}>
                 {adding ? <X /> : <Plus />}
@@ -505,15 +579,14 @@ function App() {
             </div>
             {queue[0] === samples[0] && (
               <p className="note">
-                Для проверки автоперехода включите первую из трёх басен{" "}
+                Басни Эзопа ·{" "}
                 <a
                   href="https://librivox.org/aesops-fables-volume-1-fables-1-25/"
                   target="_blank"
                   rel="noreferrer"
                 >
-                  LibriVox
-                </a>{" "}
-                и заблокируйте экран. После разблокировки проверьте журнал.
+                  LibriVox ↗
+                </a>
               </p>
             )}
           </div>

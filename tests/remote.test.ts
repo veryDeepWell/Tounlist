@@ -1,4 +1,5 @@
 import { it, expect } from "vitest";
+import { soundCloudLink, jamendoId } from "../src/providers";
 import { candidate } from "../src/audius";
 import { persistentUrl, fromLink } from "../src/remote";
 const song = {
@@ -63,4 +64,23 @@ it("builds a provider request from a stable id only", () => {
     "https://api.audius.co/v1/tracks/abc/stream",
   );
   expect(() => fromLink(song, { ...link, external_id: "../x" })).toThrow();
+  for (const provider of ["jamendo", "soundcloud"] as const)
+    expect(() => fromLink(song, { ...link, provider })).toThrow();
+});
+it("keeps only public SoundCloud permalinks", () => {
+  expect(soundCloudLink("https://m.soundcloud.com/a/b/")).toBe(
+    "https://soundcloud.com/a/b",
+  );
+  for (const url of [
+    "https://soundcloud.com/a/b?secret=1",
+    "https://soundcloud.com/a/b/s-token",
+    "https://soundcloud.com.evil.example/a/b",
+    "https://soundcloud.com/a/sets",
+  ])
+    expect(() => soundCloudLink(url)).toThrow();
+});
+it("extracts numeric Jamendo IDs", () => {
+  expect(jamendoId("https://www.jamendo.com/track/123/example")).toBe("123");
+  for (const id of ["-1", "0", "12?token=1", "12/not-an-id"])
+    expect(() => jamendoId(id)).toThrow();
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { ChevronRight, Play, ArrowLeft, Search, Link2 } from "lucide-react";
 import { clock, type Track } from "./player";
 import {
@@ -12,12 +12,17 @@ import {
 } from "./remote";
 import { inspectCandidate, searchAudius, type Candidate } from "./audius";
 
+import External from "./External";
 type Start = (queue: Track[], position: number) => void;
 export default function Personal({
   owner,
+  widget,
+  open,
   start,
 }: {
   owner: string;
+  widget: string;
+  open: (url: string) => void;
   start: Start;
 }) {
   const [library, setLibrary] = useState<Collection>();
@@ -26,6 +31,7 @@ export default function Personal({
   const [query, setQuery] = useState("");
   const [list, setList] = useState("");
   const [selected, select] = useState<Recording>();
+  const scroll = useRef(0);
   const [filter, setFilter] = useState("");
   useEffect(() => {
     let active = true;
@@ -54,7 +60,11 @@ export default function Personal({
     );
   if (!library) return <p role="status">Загружаем плейлисты…</p>;
   const byId = new Map(library.tracks.map((t) => [t.id, t]));
-  const ready = new Map(library.sources.map((l) => [l.track_id, l]));
+  const ready = new Map(
+    library.sources
+      .filter((l) => l.provider === "direct" || l.provider === "audius")
+      .map((l) => [l.track_id, l]),
+  );
   for (const l of library.sources)
     if (l.provider === "direct") ready.set(l.track_id, l);
   const matches = (
@@ -75,12 +85,19 @@ export default function Personal({
     (t) => t.audius_candidate && !ready.has(t.id),
   );
   const playable = matches.filter((t) => ready.has(t.id));
+  const external = new Set(
+    library.sources
+      .filter((l) => l.provider === "soundcloud" || l.provider === "jamendo")
+      .map((l) => l.track_id),
+  );
   const rows =
-    filter === "ready"
-      ? playable
-      : filter === "candidates"
-        ? candidates
-        : matches;
+    filter === "external"
+      ? matches.filter((t) => external.has(t.id))
+      : filter === "ready"
+        ? playable
+        : filter === "candidates"
+          ? candidates
+          : matches;
   function listen(t: Recording) {
     start(
       playable.map((item) => fromLink(item, ready.get(item.id)!)),
@@ -91,8 +108,14 @@ export default function Personal({
     return (
       <Sources
         key={selected.id}
+        widget={widget}
+        open={open}
         song={selected}
-        back={() => select(undefined)}
+        back={() => {
+          open("");
+          select(undefined);
+          requestAnimationFrame(() => window.scrollTo(0, scroll.current));
+        }}
         links={library.sources.filter((l) => l.track_id === selected.id)}
         play={(track) => start([track], 0)}
         save={async (link, action) => {
@@ -153,15 +176,20 @@ export default function Personal({
           >
             <option value="">Все записи · {matches.length}</option>
             <option value="candidates">Кандидаты · {candidates.length}</option>
-            <option value="ready">С источником · {playable.length}</option>
+            <option value="external">
+              Внешние · {matches.filter((t) => external.has(t.id)).length}
+            </option>
+            <option value="ready">Для очереди · {playable.length}</option>
           </select>
         </div>
-        {filter !== "candidates" && playable.length > 0 && (
-          <button className="add" onClick={() => listen(playable[0])}>
-            <Play size={16} />
-            Слушать
-          </button>
-        )}
+        {filter !== "external" &&
+          filter !== "candidates" &&
+          playable.length > 0 && (
+            <button className="add" onClick={() => listen(playable[0])}>
+              <Play size={16} />
+              Слушать
+            </button>
+          )}
       </div>
       <p>
         Откройте трек для поиска и привязки источника. В очередь попадают только
@@ -178,10 +206,24 @@ export default function Personal({
                 <Play size={18} />
               </button>
             )}
-            <button className="track" onClick={() => select(t)}>
+            <button
+              className="track"
+              onClick={() => {
+                scroll.current = window.scrollY;
+                select(t);
+                window.scrollTo(0, 0);
+              }}
+            >
+              <span
+                className="disc"
+                style={{ backgroundPosition: (i % 3) * 50 + "% center" }}
+              >
+                <Play size={14} />
+              </span>
               <div>
                 <b>{t.title}</b>
                 <p>{t.artists.join(", ")}</p>
+                {external.has(t.id) && <small>Внешняя ссылка </small>}
                 {t.audius_candidate && !ready.has(t.id) && (
                   <small>Проверить Audius</small>
                 )}
@@ -198,6 +240,8 @@ export default function Personal({
 }
 
 function Sources({
+  widget,
+  open,
   song,
   links,
   back,
@@ -205,6 +249,8 @@ function Sources({
   save,
 }: {
   song: Recording;
+  widget: string;
+  open: (url: string) => void;
   links: Link[];
   back: () => void;
   play: (track: Track) => void;
@@ -300,20 +346,25 @@ function Sources({
         Внешние сервисы открываются отдельно. Доступ зависит от вашего аккаунта
         и региона.
       </p>
-      {links.map((l) => (
-        <div key={l.provider} className="row bound">
-          <button onClick={() => play(fromLink(song, l))}>
-            <Play size={16} />
-            {l.provider === "audius"
-              ? "Audius"
-              : new URL(l.external_id).hostname}
-          </button>
-          <button disabled={busy} onClick={() => store(l, true)}>
-            Отвязать
-          </button>
-        </div>
-      ))}
-      {links.length > 1 && <p>В очереди приоритет у прямой ссылки.</p>}
+      {links
+        .filter((l) => l.provider === "direct" || l.provider === "audius")
+        .map((l) => (
+          <div key={l.provider} className="row bound">
+            <button onClick={() => play(fromLink(song, l))}>
+              <Play size={16} />
+              {l.provider === "audius"
+                ? "Audius"
+                : new URL(l.external_id).hostname}
+            </button>
+            <button disabled={busy} onClick={() => store(l, true)}>
+              Отвязать
+            </button>
+          </div>
+        ))}
+      {links.some((l) => l.provider === "direct") &&
+        links.some((l) => l.provider === "audius") && (
+          <p>В очереди приоритет у прямой ссылки.</p>
+        )}
       <p role="status">{notice}</p>
       <button
         className="add"
@@ -398,6 +449,16 @@ function Sources({
           </div>
         );
       })}
+      <External
+        song={song}
+        links={links.filter(
+          (l) => l.provider === "soundcloud" || l.provider === "jamendo",
+        )}
+        busy={busy}
+        store={store}
+        widget={widget}
+        open={open}
+      />
       <form
         onSubmit={(e) => {
           e.preventDefault();

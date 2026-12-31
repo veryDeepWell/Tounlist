@@ -1,0 +1,68 @@
+export function soundCloudLink(value: string) {
+  const url = value
+    .trim()
+    .replace(
+      /^https:\/\/(?:www\.|m\.)?soundcloud\.com\//,
+      "https://soundcloud.com/",
+    )
+    .replace(/\/$/, "");
+  if (
+    !/^https:\/\/soundcloud\.com\/[a-zA-Z0-9_-]{1,100}\/[a-zA-Z0-9_-]{1,200}$/.test(
+      url,
+    ) ||
+    /^https:\/\/soundcloud\.com\/(?:discover|search|you|charts|stations|tags|sets)\//i.test(
+      url,
+    ) ||
+    /\/(sets|likes|tracks|reposts|albums|popular-tracks|followers|following)$/i.test(
+      url,
+    )
+  )
+    throw Error();
+  return url;
+}
+export function jamendoId(value: string) {
+  if (/^[1-9]\d{0,11}$/.test(value.trim())) return value.trim();
+  const id = value
+    .trim()
+    .match(
+      /^https:\/\/(?:www\.)?jamendo\.com\/track\/([1-9]\d{0,11})(?:\/[^?#\s]*)?$/,
+    )?.[1];
+  if (!id) throw Error();
+  return id;
+}
+export type Hit = { id: string; name: string; artist: string; seconds: number };
+export async function lookup(title: string, client?: string): Promise<Hit[]> {
+  const url = new URL(
+    client
+      ? "https://api.jamendo.com/v3.0/tracks/"
+      : "https://vocadb.net/api/songs",
+  );
+  url.search = new URLSearchParams(
+    client
+      ? { client_id: client, limit: "6", namesearch: title, format: "json" }
+      : { query: title, maxResults: "6" },
+  ).toString();
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(15000),
+    referrerPolicy: "no-referrer",
+  });
+  if (!response.ok) throw Error();
+  const data = await response.json();
+  if (client && data.headers?.status !== "success") throw Error();
+  const rows: {
+    id: number | string;
+    name: string;
+    artist_name?: string;
+    artistString?: string;
+    duration?: number;
+    lengthSeconds?: number;
+  }[] = client ? data.results : data.items;
+  return rows
+    .filter((r) => /^[1-9]\d{0,11}$/.test(String(r.id)))
+    .map((r) => ({
+      id: String(r.id),
+      name: r.name,
+      artist: r.artist_name ?? r.artistString ?? "",
+      seconds: r.duration ?? r.lengthSeconds ?? 0,
+    }));
+}
