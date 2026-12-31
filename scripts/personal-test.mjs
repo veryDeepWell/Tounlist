@@ -100,6 +100,13 @@ try {
   await page.getByLabel("Электронная почта").fill(user.email);
   await page.getByLabel("Пароль").fill("offline-test-value");
   await button("Войти").click();
+  await button("Слушать Test title").click({ timeout: 8000 });
+  await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
+  await button("К трекам").click();
+  await page.getByRole("button", { name: /Test list/ }).click();
+  await button("Слушать").click();
+  await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
+  await button("К трекам").click();
   await page.getByText("Test title", { exact: true }).click({ timeout: 8000 });
   await expect(button("Искать в Jamendo")).toBeDisabled();
   await expect(button("Привязать Audius")).toBeEnabled();
@@ -120,7 +127,7 @@ try {
     await expect(button("Отвязать")).toHaveCount(address === "123" ? 2 : 1);
   }
   await button("К списку").click();
-  await expect(button("Слушать")).toHaveCount(0);
+  await expect(button("Слушать")).toBeVisible();
   await page.getByLabel("Источник", { exact: true }).selectOption("external");
   await page.getByText("Test title", { exact: true }).click();
   await button("Привязать Audius").click({ timeout: 8000 });

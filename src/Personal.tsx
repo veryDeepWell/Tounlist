@@ -127,7 +127,25 @@ export default function Personal({
     return { ...track, alternatives };
   }
   function listen(t: Recording) {
-    start(playable.map(queued), playable.indexOf(t));
+    const pool = rows.filter((row) => ready.has(row.id));
+    if (pool.includes(t)) start(pool.map(queued), pool.indexOf(t));
+    else start([queued(t)], 0);
+  }
+  const first = rows.find((t) => options.get(t.id)?.length);
+  function launch(t: Recording) {
+    const source = chosen(t, options.get(t.id)!);
+    if (!source) return;
+    if (source.link) {
+      listen(t);
+      return;
+    }
+    if (source.embed) {
+      if (!selected) scroll.current = window.scrollY;
+      select(t);
+      open(source.embed);
+      window.scrollTo(0, 0);
+    } else if (source.page)
+      window.open(source.page, "_blank", "noopener,noreferrer");
   }
   if (selected)
     return (
@@ -155,6 +173,10 @@ export default function Personal({
           const index = rows.indexOf(selected);
           const next = rows[index + offset];
           if (index >= 0 && next) {
+            if (widget && chosen(next, options.get(next.id)!)?.embed) {
+              launch(next);
+              return;
+            }
             open("");
             select(next);
             window.scrollTo(0, 0);
@@ -241,26 +263,25 @@ export default function Personal({
             <option value="ready">Для очереди · {playable.length}</option>
           </select>
         </div>
-        {(filter === "" || filter === "ready") && playable.length > 0 && (
-          <button className="add" onClick={() => listen(playable[0])}>
-            <Play size={16} />
+        {first && (
+          <button className="playList" onClick={() => launch(first)}>
+            <Play size={18} fill="currentColor" />
             Слушать
           </button>
         )}
       </div>
-      <p>
-        Откройте трек для поиска и привязки источника. В очередь попадают только
-        привязанные записи.
-      </p>
+      <p>Нажмите ▶ для запуска. Нажмите на название, чтобы выбрать источник.</p>
       <div className="list">
         {rows.map((t, i) => (
           <div className="song" key={t.id + i}>
-            {ready.has(t.id) && (
+            {!!options.get(t.id)?.length && (
               <button
+                className="playTrack"
                 aria-label={"Слушать " + t.title}
-                onClick={() => listen(t)}
+                title={chosen(t, options.get(t.id)!)?.label}
+                onClick={() => launch(t)}
               >
-                <Play size={18} />
+                <Play size={20} fill="currentColor" />
               </button>
             )}
             <button
@@ -463,6 +484,7 @@ function Sources({
           </p>
           {active.link ? (
             <button className="action" onClick={listen}>
+              <Play size={17} fill="currentColor" />
               Слушать в очереди
             </button>
           ) : active.embed ? (
@@ -470,6 +492,7 @@ function Sources({
               className="action"
               onClick={() => open(widget === active.embed ? "" : active.embed!)}
             >
+              <Play size={17} fill="currentColor" />
               {widget === active.embed
                 ? "Закрыть виджет"
                 : "Открыть " + active.label}
@@ -481,13 +504,15 @@ function Sources({
               rel="noreferrer"
               href={active.page}
             >
-              Открыть {active.label} ↗
+              <Play size={17} fill="currentColor" /> Открыть {active.label} ↗
             </a>
           )}
           {widget && widget === active.embed && (
             <div className="widgetView">
               <div className="row">
-                <b>{active.label}</b>
+                <button className="add" onClick={back}>
+                  <ArrowLeft size={16} />К трекам
+                </button>
                 <button className="add" onClick={() => open("")}>
                   К источникам
                 </button>
@@ -496,6 +521,7 @@ function Sources({
               <div>
                 <h2>{song.title}</h2>
                 <p>{song.artists.join(", ")}</p>
+                <p>Нажмите ▶ в плеере {active.label} ниже.</p>
               </div>
               <iframe
                 title={active.label}
