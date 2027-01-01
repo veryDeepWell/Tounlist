@@ -114,9 +114,29 @@ export default function ServiceDeck({
       </div>
       <div className="serviceHost" ref={host} />
       {extra ? (
-        <a target="_blank" rel="noreferrer" href={extra.page}>
-          Открыть на сайте {extra.label} ↗
-        </a>
+        <div className="row">
+          {items.length > 1 && (
+            <button
+              aria-label="Предыдущий ролик"
+              disabled={!index}
+              onClick={() => move(-1)}
+            >
+              <SkipBack />
+            </button>
+          )}
+          <a target="_blank" rel="noreferrer" href={extra.page}>
+            Открыть на сайте {extra.label} ↗
+          </a>
+          {items.length > 1 && (
+            <button
+              aria-label="Следующий ролик"
+              disabled={index === items.length - 1}
+              onClick={() => move(1)}
+            >
+              <SkipForward />
+            </button>
+          )}
+        </div>
       ) : (
         <>
           <div className="row switches">

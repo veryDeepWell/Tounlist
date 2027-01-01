@@ -13,12 +13,14 @@ import type { Collection } from "./remote";
 import Artwork from "./Artwork";
 
 export default function AddTrack({
+  apiKey,
   collection,
   list,
   back,
   saved,
 }: {
   collection: Collection;
+  apiKey: string;
   list: string;
   back: () => void;
   saved: (id: string, data: Discovery, playlist: string) => void;
@@ -124,6 +126,7 @@ export default function AddTrack({
           isrc: null,
         },
         op.signal,
+        apiKey,
       );
       if (request.current === op) setResult(data);
     } catch {
@@ -240,8 +243,8 @@ export default function AddTrack({
         </label>
         <p>
           Поиск передаёт название и исполнителя в Audius, Wikimedia Commons и
-          Internet Archive. Jamendo доступен с Client ID. Ссылка отправляется в
-          Spotify без параметров.
+          Internet Archive, Openverse и VocaDB. YouTube доступен с ключом,
+          Jamendo с Client ID. Ссылка отправляется в Spotify без параметров.
         </p>
         <button className="action" disabled={busy || saving}>
           <Search size={16} />
@@ -272,6 +275,10 @@ export default function AddTrack({
             <br />
             Internet Archive · {result.archive.length} · Jamendo ·{" "}
             {result.jamEnabled ? result.jamendo.length : "нет Client ID"}
+            <br />
+            Openverse · {result.openverse?.length ?? 0} · VocaDB ·{" "}
+            {result.voca?.length ?? 0} · YouTube API ·{" "}
+            {result.youtube?.length ?? 0}
           </p>
           {result.errors.length > 0 && (
             <p role="alert">Нет ответа от {result.errors.join(", ")}</p>

@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import type { Discovery } from "./discovery";
+import { videos } from "./videoSearch";
 import { ChevronDown, Play } from "lucide-react";
 import { openverse, videoId, type OpenResult } from "./moreSources";
 import type { Recording } from "./remote";
@@ -25,19 +27,26 @@ export function Group({
   );
 }
 export function MoreSources({
+  data,
   song,
   launch,
   renderTrack,
 }: {
   song: Recording;
+  data?: Discovery;
   launch: (embed: string) => void;
   renderTrack: (t: OpenTrack) => React.ReactNode;
 }) {
   const [url, setUrl] = useState("");
   const id = videoId(url);
-  const [hits, setHits] = useState<OpenResult[]>([]);
+  const [hits, setHits] = useState<OpenResult[]>(data?.openverse ?? []);
+  const choices = videos(song, data);
   const [busy, run] = useState(false);
   const [message, tell] = useState("");
+  useEffect(() => {
+    setHits(data?.openverse ?? []);
+    tell("");
+  }, [data]);
   async function search() {
     run(true);
     tell("");
@@ -58,7 +67,26 @@ export function MoreSources({
   }
   return (
     <>
-      <Group label="YouTube Music">
+      <Group label="YouTube Music" count={choices.length || undefined}>
+        {choices.map((v) => (
+          <div key={v.id} className="result">
+            <b>{v.title}</b>
+            <p>{v.channel}</p>
+            <div className="load">
+              <button className="add" onClick={() => launch("youtube:" + v.id)}>
+                <Play size={16} />
+                Смотреть в Tónlist
+              </button>
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href={"https://music.youtube.com/watch?v=" + v.id}
+              >
+                YouTube Music ↗
+              </a>
+            </div>
+          </div>
+        ))}
         <a
           href={
             "https://music.youtube.com/search?q=" +

@@ -1,6 +1,7 @@
 import { Menu, ChevronDown } from "lucide-react";
 import { MoreSources, Group } from "./CatalogGroups";
 import { extraPlayer } from "./moreSources";
+import { videos } from "./videoSearch";
 import type { OpenTrack } from "./openCatalog";
 import { useEffect, useState, useRef } from "react";
 import { ChevronRight, Play, ArrowLeft, Search, Link2 } from "lucide-react";
@@ -47,7 +48,6 @@ export default function Personal({
   const scan = useScan(owner, library?.tracks);
   const [review, setReview] = useState<ReturnType<typeof reviewQueue>>();
   const [adding, setAdding] = useState(false);
-  const [recent, setRecent] = useState<{ id: string; data: Discovery }>();
   const pending = useRef<string>("");
   const [error, setError] = useState(false);
   const [revision, reload] = useState(0);
@@ -141,27 +141,38 @@ export default function Personal({
     (t) => scan.reports.get(t.id)?.openTracks?.length,
   );
   const failed = matches.filter((t) => scan.reports.get(t.id)?.errors.length);
+  const youtube = matches.filter(
+    (t) => videos(t, scan.reports.get(t.id)).length,
+  );
+  const ov = matches.filter((t) => scan.reports.get(t.id)?.openverse?.length);
+  const voca = matches.filter((t) => scan.reports.get(t.id)?.voca?.length);
   const pendingScan = matches.filter((t) => !scan.reports.has(t.id));
   const rows =
-    filter === "openTracks"
-      ? directHits
-      : filter === "found"
-        ? found
-        : filter === "failed"
-          ? failed
-          : filter === "new"
-            ? pendingScan
-            : filter === "deezer"
-              ? matches.filter((t) => t.deezer_id)
-              : filter === "missing"
-                ? matches.filter((t) => !ready.has(t.id))
-                : filter === "external"
-                  ? matches.filter((t) => external.has(t.id))
-                  : filter === "ready"
-                    ? playable
-                    : filter === "candidates"
-                      ? candidates
-                      : matches;
+    filter === "youtube"
+      ? youtube
+      : filter === "voca"
+        ? voca
+        : filter === "ov"
+          ? ov
+          : filter === "openTracks"
+            ? directHits
+            : filter === "found"
+              ? found
+              : filter === "failed"
+                ? failed
+                : filter === "new"
+                  ? pendingScan
+                  : filter === "deezer"
+                    ? matches.filter((t) => t.deezer_id)
+                    : filter === "missing"
+                      ? matches.filter((t) => !ready.has(t.id))
+                      : filter === "external"
+                        ? matches.filter((t) => external.has(t.id))
+                        : filter === "ready"
+                          ? playable
+                          : filter === "candidates"
+                            ? candidates
+                            : matches;
   function queued(t: Recording) {
     const link = ready.get(t.id)!;
     const track = fromLink(t, link);
@@ -176,8 +187,26 @@ export default function Personal({
     if (pool.includes(t)) start(pool.map(queued), pool.indexOf(t));
     else start([queued(t)], 0);
   }
-  const first = rows.find((t) => options.get(t.id)?.length);
+  const first =
+    filter === "youtube"
+      ? rows[0]
+      : rows.find((t) => options.get(t.id)?.length);
   function launch(t: Recording) {
+    if (filter === "youtube" && !selected) {
+      if (rows.includes(t))
+        return open({
+          index: rows.indexOf(t),
+          compact: false,
+          items: rows.map((t) => ({
+            id: t.id,
+            title: t.title,
+            artist: t.artists.join(", "),
+            duration: t.duration_ms ?? 0,
+            label: "YouTube",
+            embed: "youtube:" + videos(t, scan.reports.get(t.id))[0].id,
+          })),
+        });
+    }
     const source = chosen(t, options.get(t.id)!);
     if (!source) return;
     if (source.link) {
@@ -240,13 +269,14 @@ export default function Personal({
   if (adding)
     return (
       <AddTrack
+        apiKey={scan.apiKey}
         collection={library}
         list={list}
         back={() => setAdding(false)}
         saved={(id, data, playlist) => {
+          scan.record(id, data);
           setList(playlist);
           pending.current = id;
-          setRecent({ id, data });
           setQuery("");
           setFilter("");
           scroll.current = 0;
@@ -257,6 +287,7 @@ export default function Personal({
   if (selected)
     return (
       <Sources
+        apiKey={scan.apiKey}
         key={selected.id}
         open={(url) => {
           const extra = extraPlayer(url);
@@ -280,10 +311,7 @@ export default function Personal({
             open();
         }}
         song={selected}
-        initial={
-          scan.reports.get(selected.id) ??
-          (selected.id === recent?.id ? recent.data : undefined)
-        }
+        initial={scan.reports.get(selected.id)}
         checked={scan.reports.get(selected.id)?.at}
         onSearch={(data) => scan.record(selected.id, data)}
         choose={async (provider) => {
@@ -393,6 +421,9 @@ export default function Personal({
           >
             <option value="">Все записи · {matches.length}</option>
             <option value="found">Совпадения Audius · {found.length}</option>
+            <option value="youtube">YouTube · {youtube.length}</option>
+            <option value="ov">Openverse · {ov.length}</option>
+            <option value="voca">VocaDB · {voca.length}</option>
             <option value="openTracks">
               Прямые варианты · {directHits.length}
             </option>
@@ -422,11 +453,15 @@ export default function Personal({
       <div className="list">
         {rows.map((t, i) => (
           <div className="song" key={t.id + i}>
-            {!!options.get(t.id)?.length && (
+            {(filter === "youtube" || !!options.get(t.id)?.length) && (
               <button
                 className="playTrack"
                 aria-label={"Слушать " + t.title}
-                title={chosen(t, options.get(t.id)!)?.label}
+                title={
+                  filter === "youtube"
+                    ? "YouTube"
+                    : chosen(t, options.get(t.id)!)?.label
+                }
                 onClick={() => launch(t)}
               >
                 <Play size={20} fill="currentColor" />
@@ -444,11 +479,17 @@ export default function Personal({
               <div>
                 <b>{t.title}</b>
                 <p>{t.artists.join(", ")}</p>
-                {options.get(t.id)!.length > 0 && (
+                {filter === "youtube" ? (
                   <small>
-                    {chosen(t, options.get(t.id)!)?.label} · вариантов{" "}
-                    {options.get(t.id)!.length}{" "}
+                    YouTube · {videos(t, scan.reports.get(t.id))[0].channel}
                   </small>
+                ) : (
+                  options.get(t.id)!.length > 0 && (
+                    <small>
+                      {chosen(t, options.get(t.id)!)?.label} · вариантов{" "}
+                      {options.get(t.id)!.length}{" "}
+                    </small>
+                  )
                 )}
                 {scan.reports.has(t.id) ? (
                   <small className="scanResult">
@@ -471,6 +512,7 @@ export default function Personal({
 }
 
 function Sources({
+  apiKey,
   initial,
   checked,
   onSearch,
@@ -488,6 +530,7 @@ function Sources({
 }: {
   song: Recording;
   initial?: Discovery;
+  apiKey: string;
   checked?: number;
   onSearch: (data: Discovery) => void;
   choose: (p: Recording["preferred_source"]) => Promise<void>;
@@ -755,7 +798,11 @@ function Sources({
             setRelated(undefined);
             setResults(undefined);
             try {
-              const data = await discover(song, AbortSignal.timeout(16000));
+              const data = await discover(
+                song,
+                AbortSignal.timeout(20000),
+                apiKey,
+              );
               onSearch(data);
               setRelated(data);
               setResults(data.audius);
@@ -764,7 +811,10 @@ function Sources({
                   data.audius.length ||
                   data.archive.length ||
                   data.jamendo.length ||
-                  data.openTracks?.length
+                  data.openTracks?.length ||
+                  data.openverse?.length ||
+                  data.voca?.length ||
+                  data.youtube?.length
                   ? ""
                   : "Нет совпадений",
               );
@@ -901,9 +951,18 @@ function Sources({
             ))}
           </Group>
         )}
-        <MoreSources song={song} launch={open} renderTrack={renderTrack} />
-        <Group label="VocaDB и Jamendo">
+        <MoreSources
+          song={song}
+          launch={open}
+          renderTrack={renderTrack}
+          data={related}
+        />
+        <Group
+          label="VocaDB и Jamendo"
+          count={related?.voca?.length || undefined}
+        >
           <CatalogSearch
+            initial={related?.voca}
             song={song}
             busy={busy}
             store={store}

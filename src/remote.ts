@@ -9,6 +9,7 @@ export type Recording = Lookup & {
   deezer_id?: string | null;
   preferred_source?: import("./ranking").Provider | null;
   audius_candidate: string | null;
+  youtube_candidate?: string | null;
 };
 export type Link = {
   track_id: string;
@@ -27,7 +28,7 @@ export async function fetchLibrary(owner: string) {
     db
       .from("tracks")
       .select(
-        "id,spotify_id,title,artists,album,duration_ms,isrc,audius_candidate,cover_url,deezer_id,preferred_source",
+        "id,spotify_id,title,artists,album,duration_ms,isrc,audius_candidate,youtube_candidate,cover_url,deezer_id,preferred_source",
       )
       .eq("owner_id", owner)
       .order("title")

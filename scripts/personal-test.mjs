@@ -18,6 +18,7 @@ try {
   };
   const song = {
     id: "song",
+    youtube_candidate: "Test0000003",
     title: "Test title",
     artists: ["Test artist"],
     album: "Test album",
@@ -33,6 +34,7 @@ try {
       {
         ...song,
         id: "next",
+        youtube_candidate: null,
         title: "Next title",
         spotify_id: "b".repeat(22),
         audius_candidate: null,
@@ -176,6 +178,7 @@ try {
         ...song,
         id: "fresh",
         spotify_id: body.p_spotify,
+        youtube_candidate: null,
         title: body.p_title,
         artists: [body.p_artist],
         duration_ms: body.p_duration,
@@ -291,6 +294,15 @@ try {
   await page.getByLabel("Электронная почта").fill(user.email);
   await page.getByLabel("Пароль").fill("offline-test-value");
   await button("Войти").click();
+  await page.getByLabel("Источник", { exact: true }).selectOption("youtube");
+  await expect(page.locator(".personal .song")).toHaveCount(1);
+  await button("Слушать Test title").click();
+  await expect(page.locator('iframe[title="YouTube"]')).toHaveAttribute(
+    "src",
+    "https://www.youtube.com/embed/Test0000003",
+  );
+  await button("К источникам").click();
+  await page.getByLabel("Источник", { exact: true }).selectOption("");
   await button("Слушать Test title").click({ timeout: 8000 });
   await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
   const firstFrame = page.locator(".serviceHost iframe");
@@ -389,7 +401,7 @@ try {
     375,
   );
   await button("Слушать").click();
-  await page.locator("summary").click();
+  await page.locator("summary:visible").click();
   await expect(page.getByText(/Резервный источник · Audius/)).toHaveCount(1);
   await expect(page.getByText("Конец очереди")).toBeVisible();
   await button("Развернуть плеер").click();
@@ -445,6 +457,7 @@ try {
   );
   await button("К источникам").click();
   await group("VocaDB");
+  await expect(button("Смотреть на YouTube")).toBeVisible();
   await button("Искать в VocaDB").click();
   await button("Смотреть на YouTube").click();
   await expect(page.locator('iframe[title="YouTube"]')).toHaveAttribute(
@@ -453,6 +466,7 @@ try {
   );
   await button("К источникам").click();
   await group("Openverse");
+  await expect(page.getByText(/· Превью/)).toBeVisible();
   await button("Искать в Openverse").click();
   await expect(page.getByText(/· Превью/)).toBeVisible();
   await button("К списку").click();
@@ -488,9 +502,13 @@ try {
   archiveStatus = 503;
   await button("Продолжить").click();
   await expect(page.locator(".scanToggle")).toContainText("Готово · 3/3", {
-    timeout: 9000,
+    timeout: 13000,
   });
   expect(searches).toBe(before + 2);
+  for (const mode of ["voca", "ov"]) {
+    await page.getByLabel("Источник", { exact: true }).selectOption(mode);
+    await expect(page.locator(".personal .song")).toHaveCount(3);
+  }
   archiveStatus = 200;
   await button("Повторить ошибки · 2").click();
   await expect(page.locator(".scanToggle")).toContainText("Готово · 2/2");

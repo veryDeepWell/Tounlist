@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { soundCloudLink, jamendoId, lookup, type Hit } from "./providers";
 import { clock } from "./player";
 import type { Link, Recording } from "./remote";
@@ -90,16 +90,22 @@ export default function External({
   );
 }
 export function CatalogSearch({
+  initial,
   song,
   busy,
   store,
   video,
-}: Common & { song: Recording; video: (id: string) => void }) {
+}: Common & { initial?: Hit[]; song: Recording; video: (id: string) => void }) {
   const [client, setClient] = useState(
     () => localStorage.getItem("jamendoClient") ?? "",
   );
   const [status, setStatus] = useState("");
-  const [hits, setHits] = useState<Hit[]>([]);
+  const [hits, setHits] = useState<Hit[]>(initial ?? []);
+  useEffect(() => {
+    setHits(initial ?? []);
+    setJam(false);
+    setStatus("");
+  }, [initial]);
   const [jam, setJam] = useState(false);
   const [pending, setPending] = useState(false);
   async function find(isJam: boolean) {

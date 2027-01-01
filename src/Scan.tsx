@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Radar, ChevronDown } from "lucide-react";
 import { validOpen } from "./openCatalog";
+import { validVideo, videos } from "./videoSearch";
 import { discover, type Discovery } from "./discovery";
 import type { Recording } from "./remote";
 
@@ -15,7 +16,12 @@ export function scanLabel(data: Report) {
     ? "Совпадение Audius"
     : data.openTracks?.length
       ? "Прямые варианты"
-      : data.archive.length || data.jamendo.length || data.audius.length
+      : data.archive.length ||
+          data.jamendo.length ||
+          data.audius.length ||
+          data.voca?.length ||
+          data.openverse?.length ||
+          data.youtube?.length
         ? "Есть результаты"
         : data.errors.length
           ? ""
@@ -34,6 +40,38 @@ function restore(key: string, tracks: Recording[]) {
       try {
         const r: Report = JSON.parse(raw);
         if (
+          r.youtube &&
+          (!r.youtubeAt || Date.now() - r.youtubeAt > 28 * 86400000)
+        ) {
+          delete r.youtube;
+          localStorage.setItem(key + t.id, JSON.stringify(r));
+        }
+        if (
+          (!r.youtube ||
+            r.youtube.every(
+              (v) =>
+                validVideo(v.id) &&
+                typeof v.title === "string" &&
+                typeof v.channel === "string",
+            )) &&
+          (!r.voca ||
+            r.voca.every(
+              (h) =>
+                /^\d+$/.test(h.id) &&
+                typeof h.name === "string" &&
+                typeof h.artist === "string" &&
+                (!h.video || validVideo(h.video)),
+            )) &&
+          (!r.openverse ||
+            r.openverse.every(
+              (h) =>
+                typeof h.title === "string" &&
+                typeof h.creator === "string" &&
+                /^https:\/\/(commons\.wikimedia\.org|freesound\.org|www\.jamendo\.com|archive\.org)\//.test(
+                  h.page,
+                ) &&
+                (!h.direct || validOpen(h.direct)),
+            )) &&
           Number.isFinite(r.at) &&
           (!r.openTracks || r.openTracks.every(validOpen)) &&
           Array.isArray(r.errors) &&
@@ -87,6 +125,8 @@ export function useScan(owner: string, tracks?: Recording[]) {
   const [volatile, warn] = useState(false);
   const loaded = useRef(false);
   const failures = useRef(0);
+  const [apiKey, setApiKey] = useState("");
+  const blocked = useRef(new Set<string>());
   const current = tracks?.find((t) => t.id === job.ids[job.done]);
   useEffect(() => {
     if (!tracks || loaded.current) return;
@@ -104,10 +144,23 @@ export function useScan(owner: string, tracks?: Recording[]) {
   }
   function record(id: string, data: Discovery) {
     const r = { ...data, at: Date.now() };
+    const old = reports.get(id);
+    if (data.errors.includes("Openverse") && old?.openverse)
+      r.openverse = old.openverse;
+    if (data.errors.includes("VocaDB") && old?.voca) r.voca = old.voca;
+    if (
+      !r.youtube &&
+      old?.youtubeAt &&
+      Date.now() - old.youtubeAt < 28 * 86400000
+    ) {
+      r.youtube = old.youtube;
+      r.youtubeAt = old.youtubeAt;
+    }
     setReports((prev) => new Map(prev).set(id, r));
     save(id, r);
   }
   function begin(next: Job) {
+    blocked.current.clear();
     failures.current = 0;
     tell("");
     save("", next);
@@ -128,10 +181,16 @@ export function useScan(owner: string, tracks?: Recording[]) {
         }
         timeout = window.setTimeout(() => controller.abort(), 18000);
         try {
-          const data = await discover(current, controller.signal);
+          const data = await discover(
+            current,
+            controller.signal,
+            reports.get(current.id)?.youtube?.length ? "" : apiKey,
+            blocked.current,
+          );
           if (!active) return;
           failures.current =
-            data.errors.length >= (data.jamEnabled ? 5 : 4)
+            data.errors.filter((e) => e !== "YouTube").length >=
+            (data.jamEnabled ? 7 : 6)
               ? failures.current + 1
               : 0;
           if (data.limited || failures.current >= 3) {
@@ -144,6 +203,12 @@ export function useScan(owner: string, tracks?: Recording[]) {
             return;
           }
           record(current.id, data);
+          if (blocked.current.size)
+            tell(
+              "Проверка продолжается без " +
+                [...blocked.current].join(", ") +
+                ". Проверьте лимиты или ключ.",
+            );
           const next = { ids: job.ids, done: job.done + 1 };
           save("", next);
           setJob(next);
@@ -157,7 +222,7 @@ export function useScan(owner: string, tracks?: Recording[]) {
           clearTimeout(timeout);
         }
       },
-      job.done ? 1800 : 100,
+      job.done ? 3200 : 100,
     );
     return () => {
       active = false;
@@ -165,7 +230,7 @@ export function useScan(owner: string, tracks?: Recording[]) {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [running, current, job, key]);
+  }, [running, current, job, key, apiKey]);
   function clear() {
     try {
       for (const id of reports.keys()) localStorage.removeItem(key + id);
@@ -179,6 +244,8 @@ export function useScan(owner: string, tracks?: Recording[]) {
     tell("");
   }
   return {
+    apiKey,
+    setApiKey,
     reports,
     record,
     job,
@@ -208,6 +275,13 @@ export default function Scan({
   const ids = [...new Set(scope.map((t) => t.id))];
   const retry = ids.filter((id) => reports.get(id)?.errors.length);
   const fresh = ids.filter((id) => !reports.has(id));
+  const missing = [
+    ...new Set(
+      scope
+        .filter((t) => !videos(t, reports.get(t.id)).length)
+        .map((t) => t.id),
+    ),
+  ];
   const start = (ids: string[]) => scan.begin({ ids, done: 0 });
   const state = running ? "Поиск" : current ? "Пауза" : "Готово";
   return (
@@ -227,8 +301,8 @@ export default function Scan({
       {expanded && (
         <div className="scanBody">
           <p>
-            Audius, Wikimedia Commons и Internet Archive получат название и
-            исполнителя. Jamendo получит название при наличии Client ID.
+            Поиск по названию и исполнителю · Audius, Commons, Internet Archive,
+            Openverse, VocaDB и Jamendo с Client ID.
           </p>
           <p>
             Держите страницу открытой. Прогресс и результаты сохраняются в этом
@@ -239,6 +313,21 @@ export default function Scan({
               <b>{current.title}</b> · {current.artists.join(", ")}
             </p>
           )}
+          <details>
+            <summary>
+              YouTube Data API · {scan.apiKey ? "ключ введён" : "по желанию"}
+            </summary>
+            <input
+              type="password"
+              aria-label="Ключ YouTube Data API"
+              autoComplete="off"
+              disabled={running}
+              placeholder="Ключ только на эту сессию"
+              value={scan.apiKey}
+              onChange={(e) => scan.setApiKey(e.target.value.trim())}
+            />
+            <p>Ограничьте ключ доменом сайта и YouTube Data API v3.</p>
+          </details>
           {scan.message && <p role="status">{scan.message}</p>}
           {scan.volatile && (
             <p role="alert">
@@ -269,6 +358,11 @@ export default function Scan({
                 >
                   Проверить · {name} ({ids.length})
                 </button>
+                {missing.length > 0 && (
+                  <button onClick={() => start(missing)}>
+                    Без YouTube · {missing.length}
+                  </button>
+                )}
                 {fresh.length > 0 && fresh.length < ids.length && (
                   <button onClick={() => start(fresh)}>
                     Только новые · {fresh.length}
@@ -294,6 +388,11 @@ export default function Scan({
                 {ids.filter((id) => reports.get(id)?.openTracks?.length).length}
                 <br />
                 Ошибки поиска · {retry.length}
+                <br />
+                YouTube · {ids.length - missing.length} · Openverse ·{" "}
+                {ids.filter((id) => reports.get(id)?.openverse?.length).length}{" "}
+                · VocaDB ·{" "}
+                {ids.filter((id) => reports.get(id)?.voca?.length).length}
               </p>
               <p>
                 Нажмите на трек, чтобы проверить версию и привязать источник.

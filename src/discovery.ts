@@ -1,5 +1,7 @@
 import { searchAudius, type Lookup, type Candidate } from "./audius";
 import { lookup, type Hit } from "./providers";
+import { openverse, type OpenResult } from "./moreSources";
+import { recommended, searchYouTube, type Video } from "./videoSearch";
 import {
   commons,
   archiveLicense,
@@ -78,6 +80,10 @@ async function archivePages(s: Lookup, signal: AbortSignal): Promise<Page[]> {
     }));
 }
 export type Discovery = {
+  voca?: Hit[];
+  openverse?: OpenResult[];
+  youtube?: Video[];
+  youtubeAt?: number;
   openTracks?: OpenTrack[];
   audius: Candidate[];
   archive: Page[];
@@ -87,8 +93,10 @@ export type Discovery = {
   limited?: boolean;
 };
 export async function discover(
-  s: Lookup,
+  s: Lookup & { youtube_candidate?: string | null },
   signal: AbortSignal,
+  key = "",
+  blocked = new Set<string>(),
 ): Promise<Discovery> {
   const client = localStorage.getItem("jamendoClient")?.trim();
   const results = await Promise.allSettled([
@@ -97,8 +105,18 @@ export async function discover(
     archivePages(s, signal),
     client ? lookup(s.title, client, signal) : Promise.resolve([]),
     commons(s, signal),
+    blocked.has("Openverse")
+      ? Promise.reject(Error("cooldown"))
+      : openverse(s, signal),
+    blocked.has("VocaDB")
+      ? Promise.reject(Error("cooldown"))
+      : lookup(s.title, undefined, signal),
   ]);
-  const [one, two, archive, jam, wiki] = results;
+  const [one, two, archive, jam, wiki, ov, voca] = results;
+  if (ov.status === "rejected" && ov.reason?.message === "HTTP 429")
+    blocked.add("Openverse");
+  if (voca.status === "rejected" && voca.reason?.message === "HTTP 429")
+    blocked.add("VocaDB");
   const errors = results.flatMap((r, i) =>
     r.status === "rejected"
       ? [
@@ -108,14 +126,16 @@ export async function discover(
             "Internet Archive",
             "Jamendo",
             "Wikimedia Commons",
+            "Openverse",
+            "VocaDB",
           ][i],
         ]
       : [],
   );
   const openTracks = wiki.status === "fulfilled" ? wiki.value : [];
-  let limited = results.some(
-    (r) => r.status === "rejected" && r.reason?.message === "HTTP 429",
-  );
+  let limited = results
+    .slice(0, 5)
+    .some((r) => r.status === "rejected" && r.reason?.message === "HTTP 429");
   if (archive.status === "fulfilled")
     for (const page of archive.value) {
       if (!page.publicId || limited) continue;
@@ -135,7 +155,9 @@ export async function discover(
       ].map((c) => [c.id, c]),
     ).values(),
   ].sort((a, b) => b.score - a.score);
-  return {
+  const data: Discovery = {
+    voca: voca.status === "fulfilled" ? voca.value : [],
+    openverse: ov.status === "fulfilled" ? ov.value : [],
     audius: merged.slice(0, 12),
     openTracks,
     archive: archive.status === "fulfilled" ? archive.value : [],
@@ -144,4 +166,16 @@ export async function discover(
     jamEnabled: !!client,
     limited,
   };
+  if (key && !recommended(s, data)) {
+    try {
+      if (blocked.has("YouTube")) throw Error("cooldown");
+      data.youtube = await searchYouTube(s, key, signal);
+      data.youtubeAt = Date.now();
+    } catch (e) {
+      if (e instanceof Error && /^HTTP (400|401|403|429)$/.test(e.message))
+        blocked.add("YouTube");
+      data.errors.push("YouTube");
+    }
+  }
+  return data;
 }
