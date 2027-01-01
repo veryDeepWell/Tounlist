@@ -1,6 +1,46 @@
 * {
   box-sizing: border-box;
 }
+.scan {
+  margin: 10px 0;
+  background: #19221f;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.scan .scanToggle {
+  width: 100%;
+  font-weight: 600;
+  color: var(--accent);
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.scanToggle small {
+  margin-left: auto;
+}
+.scanToggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.scan progress {
+  width: 100%;
+  height: 5px;
+  display: block;
+  border: 0;
+}
+.scanBody {
+  padding: 8px 14px 14px;
+  overflow-wrap: anywhere;
+}
+.scanBody .load {
+  flex-wrap: wrap;
+}
+.scanBody button {
+  max-width: 100%;
+  white-space: normal;
+}
+.track .scanResult {
+  display: block;
+  color: var(--accent);
+}
 body {
   font:
     15px system-ui,

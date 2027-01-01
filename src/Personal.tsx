@@ -13,6 +13,7 @@ import {
 import { inspectCandidate, type Candidate } from "./audius";
 import { discover, type Discovery } from "./discovery";
 import AddTrack from "./AddTrack";
+import Scan, { useScan, likely, scanLabel } from "./Scan";
 
 import type { Session } from "./embed";
 import Artwork from "./Artwork";
@@ -36,6 +37,7 @@ export default function Personal({
   start: Start;
 }) {
   const [library, setLibrary] = useState<Collection>();
+  const scan = useScan(owner, library?.tracks);
   const [adding, setAdding] = useState(false);
   const [recent, setRecent] = useState<{ id: string; data: Discovery }>();
   const pending = useRef<string>("");
@@ -101,13 +103,14 @@ export default function Personal({
     const pick = chosen(t, options.get(t.id)!);
     if (pick?.link) ready.set(t.id, pick.link);
   }
-  const matches = (
+  const scope = (
     list
       ? library.positions
           .filter((p) => p.playlist_id === list)
           .map((p) => byId.get(p.track_id)!)
       : library.tracks
-  ).filter(
+  ).filter(Boolean);
+  const matches = scope.filter(
     (t) =>
       t &&
       [t.title, ...t.artists, t.album, t.isrc]
@@ -124,18 +127,27 @@ export default function Personal({
       .filter((t) => options.get(t.id)!.some((o) => !o.link))
       .map((t) => t.id),
   );
+  const found = matches.filter((t) => likely(scan.reports.get(t.id)));
+  const failed = matches.filter((t) => scan.reports.get(t.id)?.errors.length);
+  const pendingScan = matches.filter((t) => !scan.reports.has(t.id));
   const rows =
-    filter === "deezer"
-      ? matches.filter((t) => t.deezer_id)
-      : filter === "missing"
-        ? matches.filter((t) => !ready.has(t.id))
-        : filter === "external"
-          ? matches.filter((t) => external.has(t.id))
-          : filter === "ready"
-            ? playable
-            : filter === "candidates"
-              ? candidates
-              : matches;
+    filter === "found"
+      ? found
+      : filter === "failed"
+        ? failed
+        : filter === "new"
+          ? pendingScan
+          : filter === "deezer"
+            ? matches.filter((t) => t.deezer_id)
+            : filter === "missing"
+              ? matches.filter((t) => !ready.has(t.id))
+              : filter === "external"
+                ? matches.filter((t) => external.has(t.id))
+                : filter === "ready"
+                  ? playable
+                  : filter === "candidates"
+                    ? candidates
+                    : matches;
   function queued(t: Recording) {
     const link = ready.get(t.id)!;
     const track = fromLink(t, link);
@@ -211,7 +223,12 @@ export default function Personal({
             open();
         }}
         song={selected}
-        initial={selected.id === recent?.id ? recent.data : undefined}
+        initial={
+          scan.reports.get(selected.id) ??
+          (selected.id === recent?.id ? recent.data : undefined)
+        }
+        checked={scan.reports.get(selected.id)?.at}
+        onSearch={(data) => scan.record(selected.id, data)}
         choose={async (provider) => {
           await prefer(selected, provider);
           const updated = { ...selected, preferred_source: provider };
@@ -296,6 +313,15 @@ export default function Personal({
           </button>
         ))}
       </div>
+      <Scan
+        scan={scan}
+        scope={scope}
+        name={
+          library.lists
+            .find((p) => p.id === list)
+            ?.name.replace(/^Liked_Songs$/, "Избранное") ?? "Вся медиатека"
+        }
+      />
       <input
         type="search"
         aria-label="Поиск в моих треках"
@@ -311,6 +337,9 @@ export default function Personal({
             onChange={(e) => setFilter(e.target.value)}
           >
             <option value="">Все записи · {matches.length}</option>
+            <option value="found">Совпадения Audius · {found.length}</option>
+            <option value="failed">Ошибки поиска · {failed.length}</option>
+            <option value="new">Не проверены · {pendingScan.length}</option>
             <option value="deezer">
               Deezer · {matches.filter((t) => t.deezer_id).length}
             </option>
@@ -363,8 +392,13 @@ export default function Personal({
                     {options.get(t.id)!.length}{" "}
                   </small>
                 )}
-                {t.audius_candidate && !ready.has(t.id) && (
-                  <small>Проверить Audius</small>
+                {scan.reports.has(t.id) ? (
+                  <small className="scanResult">
+                    {scanLabel(scan.reports.get(t.id)!)}
+                  </small>
+                ) : (
+                  t.audius_candidate &&
+                  !ready.has(t.id) && <small>Проверить Audius</small>
                 )}
               </div>
               <small>{t.duration_ms ? clock(t.duration_ms / 1000) : "—"}</small>
@@ -380,6 +414,8 @@ export default function Personal({
 
 function Sources({
   initial,
+  checked,
+  onSearch,
   choose,
   listen,
   move,
@@ -395,6 +431,8 @@ function Sources({
 }: {
   song: Recording;
   initial?: Discovery;
+  checked?: number;
+  onSearch: (data: Discovery) => void;
   choose: (p: Recording["preferred_source"]) => Promise<void>;
   listen: () => void;
   move: (offset: number) => void;
@@ -418,7 +456,7 @@ function Sources({
   const [url, setUrl] = useState("");
   useEffect(() => {
     const id = song.audius_candidate;
-    if (!id || initial) return;
+    if (!id || initial?.audius.some((t) => t.id === id)) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let active = true;
@@ -427,7 +465,7 @@ function Sources({
     inspectCandidate(song, id, controller.signal)
       .then((result) => {
         if (active) {
-          setResults([result]);
+          setResults([result, ...(initial?.audius ?? [])]);
           setNotice("Проверьте версию и исполнителя перед привязкой.");
         }
       })
@@ -443,7 +481,11 @@ function Sources({
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [song.id, song.audius_candidate]);
+  }, [song.id, song.audius_candidate, initial]);
+  useEffect(() => {
+    setRelated(initial);
+    setResults(initial?.audius);
+  }, [initial]);
   const query = encodeURIComponent(song.artists[0] + " " + song.title);
   async function pick(provider: Recording["preferred_source"]) {
     setBusy(true);
@@ -628,6 +670,7 @@ function Sources({
           setResults(undefined);
           try {
             const data = await discover(song, AbortSignal.timeout(16000));
+            onSearch(data);
             setRelated(data);
             const items = data.audius;
             setResults(items);
@@ -651,6 +694,9 @@ function Sources({
         наличии Client ID. Подтверждайте только разрешённые записи. «Проверить
         звук» заменяет очередь одной записью без сохранения.
       </p>
+      {checked && related && (
+        <p>Проверено {new Date(checked).toLocaleString("ru-RU")}</p>
+      )}
       {related && (
         <>
           {related.errors.length > 0 && (
@@ -693,7 +739,7 @@ function Sources({
               </button>
             </div>
           ))}
-          <h3>Audius · {related.audius.length}</h3>
+          <h3>Audius · {results?.length ?? 0}</h3>
         </>
       )}
       {results?.map((t) => {

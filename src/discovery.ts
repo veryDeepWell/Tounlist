@@ -27,7 +27,7 @@ async function json(url: URL, signal: AbortSignal) {
     credentials: "omit",
     referrerPolicy: "no-referrer",
   });
-  if (!r.ok) throw Error();
+  if (!r.ok) throw Error("HTTP " + r.status);
   return r.json();
 }
 export async function spotifyInfo(id: string, signal: AbortSignal) {
@@ -84,6 +84,7 @@ export type Discovery = {
   jamendo: Hit[];
   errors: string[];
   jamEnabled: boolean;
+  limited?: boolean;
 };
 export async function discover(
   s: Lookup,
@@ -94,7 +95,7 @@ export async function discover(
     searchAudius(s, signal),
     searchAudius(s, signal, true),
     archivePages(s, signal),
-    client ? lookup(s.title, client) : Promise.resolve([]),
+    client ? lookup(s.title, client, signal) : Promise.resolve([]),
   ]);
   const [one, two, archive, jam] = results;
   const errors = results.flatMap((r, i) =>
@@ -116,5 +117,8 @@ export async function discover(
     jamendo: jam.status === "fulfilled" ? jam.value : [],
     errors,
     jamEnabled: !!client,
+    limited: results.some(
+      (r) => r.status === "rejected" && r.reason?.message === "HTTP 429",
+    ),
   };
 }

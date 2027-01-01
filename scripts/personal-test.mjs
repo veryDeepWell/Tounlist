@@ -43,6 +43,8 @@ try {
     track_sources: [],
   };
   const errors = [];
+  let archiveStatus = 200,
+    searches = 0;
   page.on("pageerror", (err) => errors.push(err.message));
   await page.route("**/*", async (r) => {
     const req = r.request(),
@@ -65,10 +67,17 @@ try {
       );
       return reply({ title: "New song" });
     }
-    if (url.pathname === "/advancedsearch.php")
+    if (url.pathname === "/advancedsearch.php") {
+      searches++;
+      if (archiveStatus !== 200)
+        return r.fulfill({
+          status: archiveStatus,
+          headers: { "Access-Control-Allow-Origin": origin },
+        });
       return reply({
         response: { docs: [{ identifier: "demo", title: "Archive result" }] },
       });
+    }
     if (url.pathname === "/v1/tracks/search")
       return reply({
         data: [
@@ -298,6 +307,52 @@ try {
   await button("Найти источники").click();
   await expect(page.getByText(/вероятных открытых совпадений 0/)).toBeVisible();
   await button("К списку").click();
+  await button("Все").click();
+  await page.locator(".scanToggle").click();
+  const check = button("Проверить · Вся медиатека (3)");
+  archiveStatus = 429;
+  await check.click();
+  await expect(page.getByText(/Каталог ограничил/)).toBeVisible();
+  archiveStatus = 200;
+  await button("Продолжить").click();
+  await expect(page.locator(".scan progress")).toHaveAttribute("value", "1");
+  await button("Приостановить").click();
+  const before = searches;
+  await button("Мой аккаунт").click();
+  await button("Выйти").click();
+  await page.reload();
+  await button("Аккаунт").click();
+  await page.getByLabel("Электронная почта").fill(user.email);
+  await page.getByLabel("Пароль").fill("offline-test-value");
+  await button("Войти").click();
+  await expect(page.locator(".scanToggle")).toContainText("Пауза · 1/3");
+  await page.locator(".scanToggle").click();
+  expect(searches).toBe(before);
+  archiveStatus = 503;
+  await button("Продолжить").click();
+  await expect(page.locator(".scanToggle")).toContainText("Готово · 3/3", {
+    timeout: 9000,
+  });
+  expect(searches).toBe(before + 2);
+  archiveStatus = 200;
+  await button("Повторить ошибки · 2").click();
+  await expect(page.locator(".scanToggle")).toContainText("Готово · 2/2");
+  await page.getByLabel("Источник", { exact: true }).selectOption("found");
+  await expect(page.locator(".personal .song")).toHaveCount(1);
+  await page.getByText("New song", { exact: true }).click();
+  await expect(
+    page.getByText("Archive result", { exact: false }),
+  ).toBeVisible();
+  await button("К списку").click();
+  await page.getByRole("button", { name: /Test list/ }).click();
+  await button("Проверить · Test list (2)").click();
+  await expect(page.locator(".scanToggle")).toContainText("Готово · 2/2");
+  expect(searches).toBe(before + 6);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  if (process.env.SCAN_SCREENSHOT)
+    await page.locator(".personal").screenshot({ path: "private/shot.png" });
   await button("Мой аккаунт").click();
   await button("Выйти").click();
   await expect(button("Аккаунт")).toBeVisible();

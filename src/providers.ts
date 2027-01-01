@@ -31,7 +31,11 @@ export function jamendoId(value: string) {
   return id;
 }
 export type Hit = { id: string; name: string; artist: string; seconds: number };
-export async function lookup(title: string, client?: string): Promise<Hit[]> {
+export async function lookup(
+  title: string,
+  client?: string,
+  signal?: AbortSignal,
+): Promise<Hit[]> {
   const url = new URL(
     client
       ? "https://api.jamendo.com/v3.0/tracks/"
@@ -43,10 +47,10 @@ export async function lookup(title: string, client?: string): Promise<Hit[]> {
       : { query: title, maxResults: "6" },
   ).toString();
   const response = await fetch(url, {
-    signal: AbortSignal.timeout(15000),
+    signal: signal ?? AbortSignal.timeout(15000),
     referrerPolicy: "no-referrer",
   });
-  if (!response.ok) throw Error();
+  if (!response.ok) throw Error("HTTP " + response.status);
   const data = await response.json();
   if (client && data.headers?.status !== "success") throw Error();
   const rows: {
