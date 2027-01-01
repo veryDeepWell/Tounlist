@@ -1,3 +1,4 @@
+import { validHear } from "./hearthis";
 import { useEffect, useRef, useState } from "react";
 import { Radar, ChevronDown } from "lucide-react";
 import { validOpen } from "./openCatalog";
@@ -19,6 +20,7 @@ export function scanLabel(data: Report) {
       : data.archive.length ||
           data.jamendo.length ||
           data.audius.length ||
+          data.hear?.length ||
           data.voca?.length ||
           data.openverse?.length ||
           data.youtube?.length
@@ -54,6 +56,7 @@ function restore(key: string, tracks: Recording[]) {
                 typeof v.title === "string" &&
                 typeof v.channel === "string",
             )) &&
+          (!r.hear || r.hear.every(validHear)) &&
           (!r.voca ||
             r.voca.every(
               (h) =>
@@ -147,6 +150,7 @@ export function useScan(owner: string, tracks?: Recording[]) {
     const old = reports.get(id);
     if (data.errors.includes("Openverse") && old?.openverse)
       r.openverse = old.openverse;
+    if (data.errors.includes("hearthis.at") && old?.hear) r.hear = old.hear;
     if (data.errors.includes("VocaDB") && old?.voca) r.voca = old.voca;
     if (
       !r.youtube &&
@@ -190,7 +194,7 @@ export function useScan(owner: string, tracks?: Recording[]) {
           if (!active) return;
           failures.current =
             data.errors.filter((e) => e !== "YouTube").length >=
-            (data.jamEnabled ? 7 : 6)
+            (data.jamEnabled ? 8 : 7)
               ? failures.current + 1
               : 0;
           if (data.limited || failures.current >= 3) {
@@ -302,7 +306,7 @@ export default function Scan({
         <div className="scanBody">
           <p>
             Поиск по названию и исполнителю · Audius, Commons, Internet Archive,
-            Openverse, VocaDB и Jamendo с Client ID.
+            Openverse, hearthis.at, VocaDB и Jamendo с Client ID.
           </p>
           <p>
             Держите страницу открытой. Прогресс и результаты сохраняются в этом
@@ -391,7 +395,9 @@ export default function Scan({
                 <br />
                 YouTube · {ids.length - missing.length} · Openverse ·{" "}
                 {ids.filter((id) => reports.get(id)?.openverse?.length).length}{" "}
-                · VocaDB ·{" "}
+                · hearthis.at ·{" "}
+                {ids.filter((id) => reports.get(id)?.hear?.length).length} ·
+                VocaDB ·{" "}
                 {ids.filter((id) => reports.get(id)?.voca?.length).length}
               </p>
               <p>

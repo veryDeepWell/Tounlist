@@ -243,8 +243,9 @@ export default function AddTrack({
         </label>
         <p>
           Поиск передаёт название и исполнителя в Audius, Wikimedia Commons и
-          Internet Archive, Openverse и VocaDB. YouTube доступен с ключом,
-          Jamendo с Client ID. Ссылка отправляется в Spotify без параметров.
+          Internet Archive, Openverse, hearthis.at и VocaDB. YouTube доступен с
+          ключом, Jamendo с Client ID. Ссылка отправляется в Spotify без
+          параметров.
         </p>
         <button className="action" disabled={busy || saving}>
           <Search size={16} />
@@ -276,7 +277,8 @@ export default function AddTrack({
             Internet Archive · {result.archive.length} · Jamendo ·{" "}
             {result.jamEnabled ? result.jamendo.length : "нет Client ID"}
             <br />
-            Openverse · {result.openverse?.length ?? 0} · VocaDB ·{" "}
+            hearthis.at · {result.hear?.length ?? 0} · Openverse ·{" "}
+            {result.openverse?.length ?? 0} · VocaDB ·{" "}
             {result.voca?.length ?? 0} · YouTube API ·{" "}
             {result.youtube?.length ?? 0}
           </p>

@@ -88,6 +88,20 @@ try {
       });
     if (url.hostname === "www.youtube.com" || url.pathname === "/embed/demo")
       return r.fulfill({ contentType: "text/html", body: "test embed" });
+    if (url.hostname === "api-v2.hearthis.at")
+      return reply([
+        {
+          id: "123",
+          title: "Example",
+          user: { username: "test" },
+          duration: "92",
+          private: "0",
+          is_live: false,
+          fan_exclusive_play: 0,
+        },
+      ]);
+    if (url.hostname === "hearthis.at")
+      return r.fulfill({ contentType: "text/html", body: "test embed" });
     if (url.hostname === "vocadb.net")
       return reply({
         items: [
@@ -95,6 +109,11 @@ try {
             id: 12,
             name: "Demo",
             pvs: [
+              {
+                service: "SoundCloud",
+                pvType: "Original",
+                url: "http://soundcloud.com/test/track",
+              },
               { service: "Youtube", pvType: "Original", pvId: "Test0000001" },
             ],
           },
@@ -519,6 +538,17 @@ try {
     page.locator('iframe[title="Internet Archive"]'),
   ).toHaveAttribute("src", "https://archive.org/embed/demo");
   await button("К источникам").click();
+  await group("hearthis.at");
+  await button("Слушать в hearthis.at").click();
+  await expect(page.locator('iframe[title="hearthis.at"]')).toHaveAttribute(
+    "src",
+    "https://hearthis.at/embed/123/transparent_black/",
+  );
+  await page
+    .getByLabel("Сменить аудиоисточник")
+    .selectOption("https://soundcloud.com/test/track");
+  await expect(page.locator('iframe[title="SoundCloud"]')).toBeVisible();
+  await button("Закрыть онлайн-плеер").click();
   await group("YouTube Music");
   await page
     .getByLabel("Ссылка YouTube или YouTube Music")
@@ -635,6 +665,36 @@ try {
   await button("Выйти").click();
   await expect(button("Аккаунт")).toBeVisible();
   await expect(page.getByText("Test title", { exact: true })).toHaveCount(0);
+  if (process.argv.includes("--folder")) {
+    await page.setViewportSize({ width: 1366, height: 830 });
+    const { archive } = await import("./archive.mjs");
+    const { resolve } = await import("node:path");
+    responses.tracks = (await archive()).map((t, i) => ({
+      ...t,
+      id: String(i),
+      cover_url: "./art2.png",
+    }));
+    responses.track_sources = [];
+    responses.playlist_tracks = [];
+    await button("Аккаунт").click();
+    await page.getByLabel("Электронная почта").fill(user.email);
+    await page.getByLabel("Пароль").fill("offline-test-value");
+    await button("Войти").click();
+    await page
+      .locator(".folderSource input")
+      .setInputFiles(resolve("../Archive"));
+    const status = page.locator(".folderSource [role=status]");
+    await expect(status).toBeVisible({ timeout: 180000 });
+    console.log(await status.textContent());
+    await page.getByLabel("Источник", { exact: true }).selectOption("local");
+    expect(await page.locator(".personal .song").count()).toBeGreaterThan(0);
+    await button("Слушать").click();
+    await page.waitForFunction(() => {
+      const a = document.querySelector("audio");
+      return a.src.startsWith("blob:") && a.currentTime > 0.3;
+    });
+    console.log("Folder audio OK");
+  }
   expect(errors).toEqual([]);
   console.log(
     "Isolated UI passed: sign in, candidate, save, reload, filter, sign out",

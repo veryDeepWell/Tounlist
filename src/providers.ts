@@ -36,6 +36,7 @@ export type Hit = {
   artist: string;
   seconds: number;
   video?: string;
+  soundcloud?: string;
 };
 export async function lookup(
   title: string,
@@ -70,6 +71,7 @@ export async function lookup(
       service: string;
       pvType: string;
       pvId: string;
+      url?: string;
       disabled?: boolean;
     }[];
   }[] = client ? data.results : data.items;
@@ -80,6 +82,16 @@ export async function lookup(
       name: r.name,
       artist: r.artist_name ?? r.artistString ?? "",
       seconds: r.duration ?? r.lengthSeconds ?? 0,
+      soundcloud: client
+        ? undefined
+        : originalAudio(
+            r.pvs?.find(
+              (v) =>
+                v.service === "SoundCloud" &&
+                v.pvType === "Original" &&
+                !v.disabled,
+            )?.url,
+          ),
       video: client
         ? undefined
         : r.pvs?.find(
@@ -90,4 +102,11 @@ export async function lookup(
               /^[\w-]{11}$/.test(v.pvId),
           )?.pvId,
     }));
+}
+export function originalAudio(raw?: string) {
+  try {
+    return raw ? soundCloudLink(raw.replace(/^http:/, "https:")) : undefined;
+  } catch {
+    return undefined;
+  }
 }

@@ -4,6 +4,7 @@ export type Entry = {
   title: string;
   artist: string;
   cover?: string | null;
+  choices?: { label: string; embed: string; detail?: string }[];
   embed: string;
   label: string;
   duration: number;
@@ -146,22 +147,27 @@ export function attach(
     cleanup = () => {},
     timer: number | undefined;
   const isSpotify = item.embed.startsWith("spotify:");
+  const isHear = /^hearthis:[1-9]\d{0,14}$/.test(item.embed);
   const isDeezer = item.embed.startsWith("deezer:");
   const extra = extraPlayer(item.embed);
   function frame() {
     const iframe = document.createElement("iframe");
     iframe.title = item.label;
     iframe.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
-    iframe.src = extra
-      ? extra.src
-      : isDeezer
-        ? "https://widget.deezer.com/widget/dark/track/" +
-          encodeURIComponent(item.embed.slice(7))
-        : isSpotify
-          ? "https://open.spotify.com/embed/track/" +
-            encodeURIComponent(item.embed.slice(8))
-          : "https://w.soundcloud.com/player/?auto_play=false&url=" +
-            encodeURIComponent(item.embed);
+    iframe.src = isHear
+      ? "https://hearthis.at/embed/" +
+        item.embed.slice(9) +
+        "/transparent_black/"
+      : extra
+        ? extra.src
+        : isDeezer
+          ? "https://widget.deezer.com/widget/dark/track/" +
+            encodeURIComponent(item.embed.slice(7))
+          : isSpotify
+            ? "https://open.spotify.com/embed/track/" +
+              encodeURIComponent(item.embed.slice(8))
+            : "https://w.soundcloud.com/player/?auto_play=false&url=" +
+              encodeURIComponent(item.embed);
     host.replaceChildren(iframe);
     return iframe;
   }
@@ -176,7 +182,7 @@ export function attach(
     frame();
   }
   async function connect() {
-    if (manual || isDeezer || extra) {
+    if (manual || isHear || isDeezer || extra) {
       frame();
       return;
     }

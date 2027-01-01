@@ -1,3 +1,4 @@
+import { searchHear, type HearHit } from "./hearthis";
 import { searchAudius, type Lookup, type Candidate } from "./audius";
 import { lookup, type Hit } from "./providers";
 import { openverse, type OpenResult } from "./moreSources";
@@ -80,6 +81,7 @@ async function archivePages(s: Lookup, signal: AbortSignal): Promise<Page[]> {
     }));
 }
 export type Discovery = {
+  hear?: HearHit[];
   voca?: Hit[];
   openverse?: OpenResult[];
   youtube?: Video[];
@@ -111,8 +113,13 @@ export async function discover(
     blocked.has("VocaDB")
       ? Promise.reject(Error("cooldown"))
       : lookup(s.title, undefined, signal),
+    blocked.has("hearthis.at")
+      ? Promise.reject(Error("cooldown"))
+      : searchHear(s, signal),
   ]);
-  const [one, two, archive, jam, wiki, ov, voca] = results;
+  const [one, two, archive, jam, wiki, ov, voca, hear] = results;
+  if (hear.status === "rejected" && hear.reason?.message === "HTTP 429")
+    blocked.add("hearthis.at");
   if (ov.status === "rejected" && ov.reason?.message === "HTTP 429")
     blocked.add("Openverse");
   if (voca.status === "rejected" && voca.reason?.message === "HTTP 429")
@@ -128,6 +135,7 @@ export async function discover(
             "Wikimedia Commons",
             "Openverse",
             "VocaDB",
+            "hearthis.at",
           ][i],
         ]
       : [],
@@ -156,6 +164,7 @@ export async function discover(
     ).values(),
   ].sort((a, b) => b.score - a.score);
   const data: Discovery = {
+    hear: hear.status === "fulfilled" ? hear.value : [],
     voca: voca.status === "fulfilled" ? voca.value : [],
     openverse: ov.status === "fulfilled" ? ov.value : [],
     audius: merged.slice(0, 12),

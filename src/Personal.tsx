@@ -1,7 +1,34 @@
+import { originalAudio } from "./providers";
+import { validHear } from "./hearthis";
+import type { Option } from "./ranking";
+function audioChoices(opts: Option[], data?: Discovery) {
+  const choices: { embed: string; label: string; detail?: string }[] =
+    opts.flatMap((o) => (o.embed ? [{ embed: o.embed, label: o.label }] : []));
+  for (const v of data?.voca ?? []) {
+    const embed = originalAudio(v.soundcloud);
+    if (embed && !choices.some((c) => c.embed === embed))
+      choices.push({
+        embed,
+        label: "SoundCloud",
+        detail: v.artist + " · " + v.name,
+      });
+  }
+  for (const h of data?.hear ?? []) {
+    const embed = "hearthis:" + h.id;
+    if (validHear(h) && !choices.some((c) => c.embed === embed))
+      choices.push({
+        embed,
+        label: "hearthis.at",
+        detail: h.artist + " · " + h.title + " · " + clock(h.seconds),
+      });
+  }
+  return choices;
+}
 import { Menu, ChevronDown } from "lucide-react";
 import { MoreSources, Group } from "./CatalogGroups";
 import { extraPlayer } from "./moreSources";
 import { videos } from "./videoSearch";
+import Folder from "./Folder";
 import type { OpenTrack } from "./openCatalog";
 import { useEffect, useState, useRef } from "react";
 import { ChevronRight, Play, ArrowLeft, Search, Link2 } from "lucide-react";
@@ -45,6 +72,7 @@ export default function Personal({
   start: Start;
 }) {
   const [library, setLibrary] = useState<Collection>();
+  const [files, setFiles] = useState(new Map<string, File>());
   const scan = useScan(owner, library?.tracks);
   const [review, setReview] = useState<ReturnType<typeof reviewQueue>>();
   const [adding, setAdding] = useState(false);
@@ -107,10 +135,13 @@ export default function Personal({
   const options = new Map(
     library.tracks.map((t) => [t.id, rank(t, library.sources)]),
   );
-  const ready = new Map<string, Link>();
+  const ready = new Map<string, Link | File>();
   for (const t of library.tracks) {
     const pick = chosen(t, options.get(t.id)!);
-    if (pick?.link) ready.set(t.id, pick.link);
+    const file = files.get(t.id);
+    if (file && (!t.preferred_source || filter === "local"))
+      ready.set(t.id, file);
+    else if (pick?.link) ready.set(t.id, pick.link);
   }
   const scope = (
     list
@@ -145,36 +176,55 @@ export default function Personal({
     (t) => videos(t, scan.reports.get(t.id)).length,
   );
   const ov = matches.filter((t) => scan.reports.get(t.id)?.openverse?.length);
+  const audioHits = matches.filter(
+    (t) => audioChoices([], scan.reports.get(t.id)).length,
+  );
   const voca = matches.filter((t) => scan.reports.get(t.id)?.voca?.length);
   const pendingScan = matches.filter((t) => !scan.reports.has(t.id));
   const rows =
-    filter === "youtube"
-      ? youtube
-      : filter === "voca"
-        ? voca
-        : filter === "ov"
-          ? ov
-          : filter === "openTracks"
-            ? directHits
-            : filter === "found"
-              ? found
-              : filter === "failed"
-                ? failed
-                : filter === "new"
-                  ? pendingScan
-                  : filter === "deezer"
-                    ? matches.filter((t) => t.deezer_id)
-                    : filter === "missing"
-                      ? matches.filter((t) => !ready.has(t.id))
-                      : filter === "external"
-                        ? matches.filter((t) => external.has(t.id))
-                        : filter === "ready"
-                          ? playable
-                          : filter === "candidates"
-                            ? candidates
-                            : matches;
-  function queued(t: Recording) {
-    const link = ready.get(t.id)!;
+    filter === "audioHits"
+      ? audioHits
+      : filter === "local"
+        ? matches.filter((t) => files.has(t.id))
+        : filter === "youtube"
+          ? youtube
+          : filter === "voca"
+            ? voca
+            : filter === "ov"
+              ? ov
+              : filter === "openTracks"
+                ? directHits
+                : filter === "found"
+                  ? found
+                  : filter === "failed"
+                    ? failed
+                    : filter === "new"
+                      ? pendingScan
+                      : filter === "deezer"
+                        ? matches.filter((t) => t.deezer_id)
+                        : filter === "missing"
+                          ? matches.filter((t) => !ready.has(t.id))
+                          : filter === "external"
+                            ? matches.filter((t) => external.has(t.id))
+                            : filter === "ready"
+                              ? playable
+                              : filter === "candidates"
+                                ? candidates
+                                : matches;
+  function queued(t: Recording, forceLocal = false): Track {
+    const link = forceLocal ? files.get(t.id)! : ready.get(t.id)!;
+    if (link instanceof File)
+      return {
+        title: t.title,
+        artist: t.artists.join(", "),
+        personal: true,
+        recordingId: t.id,
+        cover: t.cover_url,
+        album: t.album,
+        source: "M4A · На устройстве",
+        localFile: link,
+        url: URL.createObjectURL(link),
+      };
     const track = fromLink(t, link);
     const alternatives = options.get(t.id)!.flatMap((o) => {
       if (!o.link || o.provider === link.provider) return [];
@@ -182,16 +232,44 @@ export default function Personal({
     });
     return { ...track, alternatives };
   }
-  function listen(t: Recording) {
-    const pool = rows.filter((row) => ready.has(row.id));
-    if (pool.includes(t)) start(pool.map(queued), pool.indexOf(t));
-    else start([queued(t)], 0);
+  function listen(t: Recording, forceLocal = false) {
+    const pool = rows.filter((row) =>
+      forceLocal ? files.has(row.id) : ready.has(row.id),
+    );
+    if (pool.includes(t))
+      start(
+        pool.map((row) => queued(row, forceLocal)),
+        pool.indexOf(t),
+      );
+    else start([queued(t, forceLocal)], 0);
   }
   const first =
-    filter === "youtube"
+    filter === "youtube" || filter === "audioHits"
       ? rows[0]
-      : rows.find((t) => options.get(t.id)?.length);
-  function launch(t: Recording) {
+      : rows.find((t) => ready.has(t.id) || options.get(t.id)?.length);
+  function launch(t: Recording, requested?: string) {
+    if (requested || (filter === "audioHits" && !selected)) {
+      const choices = audioChoices(options.get(t.id)!, scan.reports.get(t.id));
+      const choice = requested
+        ? choices.find((c) => c.embed === requested)
+        : audioChoices([], scan.reports.get(t.id))[0];
+      if (choice)
+        return open({
+          index: 0,
+          compact: false,
+          items: [
+            {
+              ...choice,
+              choices,
+              id: t.id,
+              title: t.title,
+              artist: t.artists.join(", "),
+              duration: t.duration_ms ?? 0,
+              cover: t.cover_url,
+            },
+          ],
+        });
+    }
     if (filter === "youtube" && !selected) {
       if (rows.includes(t))
         return open({
@@ -207,6 +285,7 @@ export default function Personal({
           })),
         });
     }
+    if (ready.get(t.id) instanceof File && !selected) return listen(t);
     const source = chosen(t, options.get(t.id)!);
     if (!source) return;
     if (source.link) {
@@ -225,6 +304,10 @@ export default function Personal({
             artist: row.artists.join(", "),
             duration: row.duration_ms ?? 0,
             cover: row.cover_url,
+            choices: audioChoices(
+              options.get(row.id)!,
+              scan.reports.get(row.id),
+            ),
             embed: pick.embed,
             label: pick.label,
           },
@@ -287,6 +370,10 @@ export default function Personal({
   if (selected)
     return (
       <Sources
+        local={
+          files.has(selected.id) ? () => listen(selected, true) : undefined
+        }
+        localAuto={ready.get(selected.id) instanceof File}
         apiKey={scan.apiKey}
         key={selected.id}
         open={(url) => {
@@ -306,7 +393,13 @@ export default function Personal({
                 },
               ],
             });
-          else if (url) launch(selected);
+          else if (url)
+            launch(
+              selected,
+              url === chosen(selected, options.get(selected.id)!)?.embed
+                ? undefined
+                : url,
+            );
           else if (options.get(selected.id)?.some((o) => o.embed === widget))
             open();
         }}
@@ -328,7 +421,12 @@ export default function Personal({
               },
           );
         }}
-        listen={() => listen(selected)}
+        listen={() => {
+          const picked = chosen(selected, options.get(selected.id)!);
+          if (ready.get(selected.id) instanceof File && picked?.link)
+            start([fromLink(selected, picked.link)], 0);
+          else listen(selected);
+        }}
         move={(offset) => {
           const index = rows.indexOf(selected);
           const next = rows[index + offset];
@@ -383,6 +481,14 @@ export default function Personal({
           </button>
         ))}
       </div>
+      <Folder
+        tracks={library.tracks}
+        files={files}
+        change={(next) => {
+          setFiles(next);
+          if (!next.size && filter === "local") setFilter("");
+        }}
+      />
       <Scan
         scan={scan}
         scope={scope}
@@ -420,9 +526,17 @@ export default function Personal({
             onChange={(e) => setFilter(e.target.value)}
           >
             <option value="">Все записи · {matches.length}</option>
+            {files.size > 0 && (
+              <option value="local">
+                На устройстве · {matches.filter((t) => files.has(t.id)).length}
+              </option>
+            )}
             <option value="found">Совпадения Audius · {found.length}</option>
             <option value="youtube">YouTube · {youtube.length}</option>
             <option value="ov">Openverse · {ov.length}</option>
+            <option value="audioHits">
+              SoundCloud / hearthis.at · {audioHits.length}
+            </option>
             <option value="voca">VocaDB · {voca.length}</option>
             <option value="openTracks">
               Прямые варианты · {directHits.length}
@@ -453,14 +567,21 @@ export default function Personal({
       <div className="list">
         {rows.map((t, i) => (
           <div className="song" key={t.id + i}>
-            {(filter === "youtube" || !!options.get(t.id)?.length) && (
+            {(filter === "audioHits" ||
+              filter === "youtube" ||
+              ready.has(t.id) ||
+              !!options.get(t.id)?.length) && (
               <button
                 className="playTrack"
                 aria-label={"Слушать " + t.title}
                 title={
                   filter === "youtube"
                     ? "YouTube"
-                    : chosen(t, options.get(t.id)!)?.label
+                    : filter === "audioHits"
+                      ? audioChoices([], scan.reports.get(t.id))[0].label
+                      : ready.get(t.id) instanceof File
+                        ? "M4A"
+                        : chosen(t, options.get(t.id)!)?.label
                 }
                 onClick={() => launch(t)}
               >
@@ -483,6 +604,13 @@ export default function Personal({
                   <small>
                     YouTube · {videos(t, scan.reports.get(t.id))[0].channel}
                   </small>
+                ) : filter === "audioHits" ? (
+                  <small>
+                    {audioChoices([], scan.reports.get(t.id))[0].label} ·
+                    Проверить
+                  </small>
+                ) : ready.get(t.id) instanceof File ? (
+                  <small>На устройстве · M4A</small>
                 ) : (
                   options.get(t.id)!.length > 0 && (
                     <small>
@@ -512,6 +640,8 @@ export default function Personal({
 }
 
 function Sources({
+  local,
+  localAuto,
   apiKey,
   initial,
   checked,
@@ -530,6 +660,8 @@ function Sources({
 }: {
   song: Recording;
   initial?: Discovery;
+  local?: () => void;
+  localAuto: boolean;
   apiKey: string;
   checked?: number;
   onSearch: (data: Discovery) => void;
@@ -709,15 +841,23 @@ function Sources({
         </div>
       </div>
 
+      {local && (
+        <button className="playList" onClick={local}>
+          <Play size={16} />
+          Слушать M4A с устройства
+        </button>
+      )}
       {active && (
         <section className="picker sourcePicker">
           <details>
             <summary>
               <Menu size={20} />
               <span>
-                {song.preferred_source === active.provider
-                  ? "Ваш выбор"
-                  : "Автовыбор"}{" "}
+                {localAuto
+                  ? "Онлайн"
+                  : song.preferred_source === active.provider
+                    ? "Ваш выбор"
+                    : "Автовыбор"}{" "}
                 · {active.label}
               </span>
               <ChevronDown size={18} />
@@ -813,6 +953,7 @@ function Sources({
                   data.jamendo.length ||
                   data.openTracks?.length ||
                   data.openverse?.length ||
+                  data.hear?.length ||
                   data.voca?.length ||
                   data.youtube?.length
                   ? ""
@@ -836,6 +977,37 @@ function Sources({
         <p role="alert">Нет ответа от {related.errors.join(", ")}</p>
       )}
       <div className="catalogGroups">
+        {["SoundCloud", "hearthis.at"].map((label) => {
+          const hits = audioChoices([], related).filter(
+            (o) => o.label === label,
+          );
+          return hits.length ? (
+            <Group key={label} label={label} count={hits.length}>
+              {hits.map((h) => (
+                <div key={h.embed} className="result">
+                  <p>{h.detail}</p>
+                  <button onClick={() => open(h.embed)}>
+                    Слушать в {label}
+                  </button>
+                  {label === "SoundCloud" && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        store({
+                          track_id: song.id,
+                          provider: "soundcloud",
+                          external_id: h.embed,
+                        })
+                      }
+                    >
+                      Привязать SoundCloud
+                    </button>
+                  )}
+                </div>
+              ))}
+            </Group>
+          ) : null;
+        })}
         {!!related?.openTracks?.length && (
           <Group label="Прямые варианты" count={related.openTracks.length}>
             {related.openTracks.map(renderTrack)}

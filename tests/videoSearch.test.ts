@@ -37,18 +37,16 @@ it("prioritizes library pairs, checks ambiguous versions and deduplicates videos
   ).toHaveLength(1);
 });
 it("passes the key only to the API header and selects embeddable music", async () => {
-  const request = vi
-    .fn()
-    .mockResolvedValue(
-      Response.json({
-        items: [
-          {
-            id: { videoId: hit.video },
-            snippet: { title: "Demo", channelTitle: "Artist" },
-          },
-        ],
-      }),
-    );
+  const request = vi.fn().mockResolvedValue(
+    Response.json({
+      items: [
+        {
+          id: { videoId: hit.video },
+          snippet: { title: "Demo", channelTitle: "Artist" },
+        },
+      ],
+    }),
+  );
   vi.stubGlobal("fetch", request);
   try {
     const result = await searchYouTube(
@@ -71,6 +69,7 @@ it("skips Google for archive matches and continues after Openverse throttling", 
   const hosts: string[] = [];
   vi.stubGlobal("fetch", async (u: URL) => {
     hosts.push(u.hostname);
+    if (u.hostname === "api-v2.hearthis.at") return Response.json([]);
     if (u.hostname === "api.openverse.org")
       return new Response(null, { status: 429 });
     return Response.json({

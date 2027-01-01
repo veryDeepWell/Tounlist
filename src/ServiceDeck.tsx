@@ -31,6 +31,7 @@ export default function ServiceDeck({
   const { items, index, compact } = session;
   const item = items[index];
   const extra = extraPlayer(item.embed);
+  const hear = item.embed.startsWith("hearthis:");
   const deezer = item.embed.startsWith("deezer:");
   const spotify = item.embed.startsWith("spotify:");
   const youtube = item.embed.startsWith("youtube:");
@@ -42,7 +43,7 @@ export default function ServiceDeck({
     }
   });
   const [plainSC, setPlainSC] = useState(false);
-  const manual = spotify ? plain : !extra && !deezer && plainSC;
+  const manual = spotify ? plain : !extra && !hear && !deezer && plainSC;
   const [reported, report] = useState(0);
   const [auto, setAuto] = useState(true);
   const [toggle, setToggle] = useState<(() => void) | null>(null);
@@ -154,6 +155,34 @@ export default function ServiceDeck({
           <X size={20} />
         </button>
       </div>
+      {!compact && item.choices && item.choices.length > 1 && (
+        <select
+          style={{ maxWidth: "100%" }}
+          aria-label="Сменить аудиоисточник"
+          value={item.embed}
+          onChange={(e) => {
+            const choice = item.choices?.find(
+              (o) => o.embed === e.target.value,
+            );
+            if (choice)
+              update({
+                ...session,
+                items: items.map((entry, i) =>
+                  i === index
+                    ? { ...entry, label: choice.label, embed: choice.embed }
+                    : entry,
+                ),
+              });
+          }}
+        >
+          {item.choices.map((o) => (
+            <option key={o.embed} value={o.embed}>
+              {o.label}
+              {o.detail ? " · " + o.detail : ""}
+            </option>
+          ))}
+        </select>
+      )}
       {!extra && <Artwork url={item.cover} className="widgetCover" />}
       <div className="serviceTitle">
         <h2>{item.title}</h2>
@@ -244,7 +273,9 @@ export default function ServiceDeck({
             </button>
           </div>
           <div className="serviceSettings">
-            {deezer ? (
+            {hear ? (
+              <p>Нажмите ▶ в hearthis.at.</p>
+            ) : deezer ? (
               <p>
                 Нажмите ▶ в Deezer. Возможен фрагмент.{" "}
                 <a

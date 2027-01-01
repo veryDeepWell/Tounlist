@@ -114,3 +114,26 @@
     width: min(22dvh, 100%);
   }
 }
+@media (max-width: 740px) {
+  .folderSource {
+    display: none;
+  }
+}
+
+.personal .filters {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+.widgetView > select {
+  min-width: 0;
+  width: 100%;
+  background: #252727;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 8px 12px;
+  font-size: 16px;
+}
+.personal .row:has(> .filters) {
+  flex-wrap: nowrap;
+}

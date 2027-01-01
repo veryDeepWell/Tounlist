@@ -136,6 +136,8 @@ function App() {
   const [preview, setPreview] = useState<number | null>(null);
   const drag = useRef(false);
   const privateQueue = useRef(false);
+  const activeQueue = useRef(queue);
+  activeQueue.current = queue;
   useEffect(() => {
     let active: string | undefined;
     const sub = db?.auth.onAuthStateChange((event, session) => {
@@ -150,6 +152,8 @@ function App() {
           a.pause();
           a.removeAttribute("src");
           a.load();
+          for (const track of activeQueue.current)
+            if (track.url.startsWith("blob:")) URL.revokeObjectURL(track.url);
           privateQueue.current = false;
           setQueue(samples);
           setIndex(0);
