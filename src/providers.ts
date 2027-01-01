@@ -1,3 +1,4 @@
+import { catalogJSON } from "./catalogRequest";
 export function soundCloudLink(value: string) {
   const url = value
     .trim()
@@ -35,6 +36,7 @@ export type Hit = {
   name: string;
   artist: string;
   seconds: number;
+  pages?: string[];
   video?: string;
   soundcloud?: string;
 };
@@ -51,15 +53,26 @@ export async function lookup(
   url.search = new URLSearchParams(
     client
       ? { client_id: client, limit: "6", namesearch: title, format: "json" }
-      : { query: title, maxResults: "6", fields: "PVs" },
+      : {
+          query: title,
+          maxResults: "10",
+          sort: "RatingScore",
+          fields: "PVs,WebLinks",
+        },
   ).toString();
-  const response = await fetch(url, {
-    signal: signal ?? AbortSignal.timeout(15000),
-    referrerPolicy: "no-referrer",
-  });
-  if (!response.ok) throw Error("HTTP " + response.status);
-  const data = await response.json();
-  if (client && data.headers?.status !== "success") throw Error();
+  const data = await catalogJSON(
+    client ? "Jamendo" : "VocaDB",
+    url,
+    signal ?? AbortSignal.timeout(15000),
+  );
+  if (client && data.headers?.status !== "success")
+    throw Error(
+      data.headers?.code === 5
+        ? "client"
+        : data.headers?.code === 11
+          ? "suspended"
+          : "Jamendo",
+    );
   const rows: {
     id: number | string;
     name: string;
@@ -67,6 +80,7 @@ export async function lookup(
     artistString?: string;
     duration?: number;
     lengthSeconds?: number;
+    webLinks?: { url: string }[];
     pvs?: {
       service: string;
       pvType: string;
@@ -79,6 +93,14 @@ export async function lookup(
     .filter((r) => /^[1-9]\d{0,11}$/.test(String(r.id)))
     .map((r) => ({
       id: String(r.id),
+      pages: client
+        ? undefined
+        : artistPages([
+            ...(r.webLinks ?? []).map((w) => w.url),
+            ...(r.pvs ?? [])
+              .filter((v) => v.pvType === "Original" && !v.disabled)
+              .map((v) => v.url),
+          ]),
       name: r.name,
       artist: r.artist_name ?? r.artistString ?? "",
       seconds: r.duration ?? r.lengthSeconds ?? 0,
@@ -109,4 +131,19 @@ export function originalAudio(raw?: string) {
   } catch {
     return undefined;
   }
+}
+export function artistPages(values: (string | undefined)[]) {
+  return [
+    ...new Set(
+      values.flatMap((value) => {
+        if (typeof value !== "string") return [];
+        const page = value.replace(/^http:/, "https:");
+        return /^https:\/\/(?:[a-z0-9-]+\.bandcamp\.com\/track\/[\w-]+|piapro\.jp\/t\/[\w-]+)\/?$/i.test(
+          page,
+        )
+          ? [page]
+          : [];
+      }),
+    ),
+  ];
 }

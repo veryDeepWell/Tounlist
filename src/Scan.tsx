@@ -148,6 +148,8 @@ export function useScan(owner: string, tracks?: Recording[]) {
   function record(id: string, data: Discovery) {
     const r = { ...data, at: Date.now() };
     const old = reports.get(id);
+    if (data.errors.includes("Jamendo") && old?.jamendo)
+      r.jamendo = old.jamendo;
     if (data.errors.includes("Openverse") && old?.openverse)
       r.openverse = old.openverse;
     if (data.errors.includes("hearthis.at") && old?.hear) r.hear = old.hear;
@@ -278,7 +280,9 @@ export default function Scan({
   const total = job.ids.length;
   const ids = [...new Set(scope.map((t) => t.id))];
   const retry = ids.filter((id) => reports.get(id)?.errors.length);
-  const fresh = ids.filter((id) => !reports.has(id));
+  const fresh = ids.filter(
+    (id) => !reports.has(id) || reports.get(id)?.partial,
+  );
   const missing = [
     ...new Set(
       scope

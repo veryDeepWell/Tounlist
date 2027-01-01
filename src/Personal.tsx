@@ -24,7 +24,7 @@ function audioChoices(opts: Option[], data?: Discovery) {
   }
   return choices;
 }
-import { Menu, ChevronDown } from "lucide-react";
+import { catalogs } from "./catalogRequest";
 import { MoreSources, Group } from "./CatalogGroups";
 import { extraPlayer } from "./moreSources";
 import { videos } from "./videoSearch";
@@ -52,7 +52,7 @@ import type { Session } from "./embed";
 import Artwork from "./Artwork";
 import { rank, chosen } from "./ranking";
 import { prefer } from "./remote";
-import External, { CatalogSearch } from "./External";
+import External from "./External";
 type Start = (queue: Track[], position: number) => void;
 export default function Personal({
   owner,
@@ -180,7 +180,9 @@ export default function Personal({
     (t) => audioChoices([], scan.reports.get(t.id)).length,
   );
   const voca = matches.filter((t) => scan.reports.get(t.id)?.voca?.length);
-  const pendingScan = matches.filter((t) => !scan.reports.has(t.id));
+  const pendingScan = matches.filter(
+    (t) => !scan.reports.has(t.id) || scan.reports.get(t.id)?.partial,
+  );
   const rows =
     filter === "audioHits"
       ? audioHits
@@ -678,7 +680,11 @@ function Sources({
 }) {
   const options = rank(song, links);
   const active = chosen(song, options);
-  const [related, setRelated] = useState(initial);
+  const related = initial;
+  const soundcloud = audioChoices([], related).filter(
+    (o) => o.label === "SoundCloud",
+  );
+  const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<Candidate[] | undefined>(
     initial?.audius,
   );
@@ -714,7 +720,6 @@ function Sources({
     };
   }, [song.id, song.audius_candidate, initial]);
   useEffect(() => {
-    setRelated(initial);
     setResults(initial?.audius);
   }, [initial]);
   const [shown, show] = useState(3);
@@ -847,95 +852,40 @@ function Sources({
           Слушать M4A с устройства
         </button>
       )}
-      {active && (
-        <section className="picker sourcePicker">
-          <details>
-            <summary>
-              <Menu size={20} />
-              <span>
-                {localAuto
-                  ? "Онлайн"
-                  : song.preferred_source === active.provider
-                    ? "Ваш выбор"
-                    : "Автовыбор"}{" "}
-                · {active.label}
-              </span>
-              <ChevronDown size={18} />
-            </summary>
-            <div className="row">
-              <h3>Источники · {options.length}</h3>
-              <button
-                className="add"
-                aria-pressed={
-                  !options.some((o) => o.provider === song.preferred_source)
-                }
-                disabled={busy}
-                onClick={() => pick(null)}
-              >
-                Авто
+      <div className="searchSources row">
+        {active && (
+          <div className="picker quickPlay">
+            {active.link ? (
+              <button className="action" onClick={listen}>
+                <Play size={17} fill="currentColor" />
+                Слушать в очереди
               </button>
-            </div>
-            {options.map((o) => (
-              <button
-                key={o.provider}
-                disabled={busy}
-                className="choice"
-                aria-pressed={active === o}
-                onClick={() => pick(o.provider)}
-              >
-                <span>
-                  <b>{o.label}</b>
-                  <small>{o.reason}</small>
-                </span>
-                {active === o ? "✓" : ""}
+            ) : active.embed ? (
+              <button className="action" onClick={() => open(active.embed!)}>
+                <Play size={17} fill="currentColor" />
+                {"Открыть " + active.label}
               </button>
-            ))}
-
-            {song.spotify_id && (
+            ) : (
               <a
-                href={
-                  "https://open.spotify.com/track/" +
-                  encodeURIComponent(song.spotify_id)
-                }
+                className="action"
                 target="_blank"
                 rel="noreferrer"
+                href={active.page}
               >
-                Spotify ↗
+                <Play size={17} fill="currentColor" /> Открыть {active.label} ↗
               </a>
             )}
-          </details>
-          {active.link ? (
-            <button className="action" onClick={listen}>
-              <Play size={17} fill="currentColor" />
-              Слушать в очереди
-            </button>
-          ) : active.embed ? (
-            <button className="action" onClick={() => open(active.embed!)}>
-              <Play size={17} fill="currentColor" />
-              {"Открыть " + active.label}
-            </button>
-          ) : (
-            <a
-              className="action"
-              target="_blank"
-              rel="noreferrer"
-              href={active.page}
-            >
-              <Play size={17} fill="currentColor" /> Открыть {active.label} ↗
-            </a>
-          )}
-        </section>
-      )}
-      <div className="row searchSources">
+          </div>
+        )}
         <p role="status">{notice}</p>
         <button
           className="add"
-          disabled={busy}
+          disabled={busy || searching}
           onClick={async () => {
             setBusy(true);
             setNotice("Ищем источники…");
             show(3);
-            setRelated(undefined);
+
             setResults(undefined);
             try {
               const data = await discover(
@@ -944,7 +894,6 @@ function Sources({
                 apiKey,
               );
               onSearch(data);
-              setRelated(data);
               setResults(data.audius);
               setNotice(
                 data.errors.length ||
@@ -973,41 +922,95 @@ function Sources({
           <small>{new Date(checked).toLocaleDateString("ru-RU")}</small>
         )}
       </div>
-      {related && related.errors.length > 0 && (
-        <p role="alert">Нет ответа от {related.errors.join(", ")}</p>
-      )}
+      {related?.errors
+        .filter((e) => !catalogs.some((c) => c === e))
+        .map((e) => (
+          <p role="alert" key={e}>
+            Нет ответа от {e}
+          </p>
+        ))}
       <div className="catalogGroups">
-        {["SoundCloud", "hearthis.at"].map((label) => {
-          const hits = audioChoices([], related).filter(
-            (o) => o.label === label,
-          );
-          return hits.length ? (
-            <Group key={label} label={label} count={hits.length}>
-              {hits.map((h) => (
-                <div key={h.embed} className="result">
-                  <p>{h.detail}</p>
-                  <button onClick={() => open(h.embed)}>
-                    Слушать в {label}
-                  </button>
-                  {label === "SoundCloud" && (
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        store({
-                          track_id: song.id,
-                          provider: "soundcloud",
-                          external_id: h.embed,
-                        })
-                      }
-                    >
-                      Привязать SoundCloud
-                    </button>
-                  )}
-                </div>
+        {active && (
+          <Group
+            label={
+              (localAuto
+                ? "Онлайн"
+                : song.preferred_source === active.provider
+                  ? "Ваш выбор"
+                  : "Автовыбор") +
+              " · " +
+              active.label
+            }
+            count={options.length}
+          >
+            <div className="picker sourcePicker">
+              <div className="row">
+                <button
+                  className="add"
+                  aria-pressed={
+                    !options.some((o) => o.provider === song.preferred_source)
+                  }
+                  disabled={busy}
+                  onClick={() => pick(null)}
+                >
+                  Авто
+                </button>
+              </div>
+              {options.map((o) => (
+                <button
+                  key={o.provider}
+                  disabled={busy}
+                  className="choice"
+                  aria-pressed={active === o}
+                  onClick={() => pick(o.provider)}
+                >
+                  <span>
+                    <b>{o.label}</b>
+                    <small>{o.reason}</small>
+                  </span>
+                  {active === o ? "✓" : ""}
+                </button>
               ))}
-            </Group>
-          ) : null;
-        })}
+              {song.spotify_id && (
+                <a
+                  href={
+                    "https://open.spotify.com/track/" +
+                    encodeURIComponent(song.spotify_id)
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Spotify ↗
+                </a>
+              )}
+            </div>
+          </Group>
+        )}
+        {!!soundcloud.length && (
+          <Group label="SoundCloud" count={soundcloud.length}>
+            {soundcloud.map((h) => (
+              <div key={h.embed} className="result">
+                <p>{h.detail}</p>
+                <button onClick={() => open(h.embed)}>
+                  Слушать в SoundCloud
+                </button>
+
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    store({
+                      track_id: song.id,
+                      provider: "soundcloud",
+                      external_id: h.embed,
+                    })
+                  }
+                >
+                  Привязать SoundCloud
+                </button>
+              </div>
+            ))}
+          </Group>
+        )}
         {!!related?.openTracks?.length && (
           <Group label="Прямые варианты" count={related.openTracks.length}>
             {related.openTracks.map(renderTrack)}
@@ -1094,53 +1097,19 @@ function Sources({
             ))}
           </Group>
         )}
-        {!!related?.jamendo.length && (
-          <Group label="Jamendo" count={related.jamendo.length}>
-            {" "}
-            {related.jamendo.map((t) => (
-              <div key={t.id} className="result">
-                <a
-                  href={"https://www.jamendo.com/track/" + t.id}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t.artist} · {t.name} ↗
-                </a>
-                <button
-                  className="add"
-                  disabled={busy}
-                  onClick={() =>
-                    store({
-                      track_id: song.id,
-                      provider: "jamendo",
-                      external_id: t.id,
-                    })
-                  }
-                >
-                  Привязать Jamendo
-                </button>
-              </div>
-            ))}
-          </Group>
-        )}
         <MoreSources
           song={song}
           launch={open}
           renderTrack={renderTrack}
           data={related}
+          searching={setSearching}
+          save={(data) => {
+            setNotice("");
+            onSearch(data);
+          }}
+          busy={busy}
+          store={store}
         />
-        <Group
-          label="VocaDB и Jamendo"
-          count={related?.voca?.length || undefined}
-        >
-          <CatalogSearch
-            initial={related?.voca}
-            song={song}
-            busy={busy}
-            store={store}
-            video={(id) => open("youtube:" + id)}
-          />
-        </Group>
         <Group label="Привязки и настройки" count={links.length || undefined}>
           {links
             .filter((l) => l.provider === "direct" || l.provider === "audius")

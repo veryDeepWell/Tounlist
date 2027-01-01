@@ -1,4 +1,5 @@
-import { getJSON, validOpen, type OpenTrack } from "./openCatalog";
+import { catalogJSON } from "./catalogRequest";
+import { validOpen, type OpenTrack } from "./openCatalog";
 import type { Lookup } from "./audius";
 
 export function videoId(raw: string) {
@@ -94,6 +95,6 @@ export async function openverse(
     license: "cc0,pdm",
     page_size: "8",
   }).toString();
-  const data = await getJSON(url, signal);
+  const data = await catalogJSON("Openverse", url, signal);
   return data.results.flatMap(parseOpen);
 }

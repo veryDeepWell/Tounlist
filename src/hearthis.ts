@@ -1,3 +1,4 @@
+import { catalogJSON, delayCatalog } from "./catalogRequest";
 import type { Lookup } from "./audius";
 
 export type HearHit = {
@@ -56,11 +57,12 @@ export async function searchHear(song: Lookup, signal: AbortSignal) {
     t: song.artists[0] + " " + song.title,
     count: "8",
   }).toString();
-  const res = await fetch(url, {
-    signal,
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  });
-  if (!res.ok) throw Error("HTTP " + res.status);
-  return parseHear(await res.json(), song);
+  const data = await catalogJSON("hearthis.at", url, signal);
+  try {
+    return parseHear(data, song);
+  } catch (e) {
+    if (e instanceof Error && e.message === "HTTP 429")
+      delayCatalog("hearthis.at", null);
+    throw e;
+  }
 }

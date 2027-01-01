@@ -1,3 +1,4 @@
+import { failure } from "./catalogRequest";
 import { searchHear, type HearHit } from "./hearthis";
 import { searchAudius, type Lookup, type Candidate } from "./audius";
 import { lookup, type Hit } from "./providers";
@@ -93,6 +94,8 @@ export type Discovery = {
   errors: string[];
   jamEnabled: boolean;
   limited?: boolean;
+  issues?: Record<string, string>;
+  partial?: boolean;
 };
 export async function discover(
   s: Lookup & { youtube_candidate?: string | null },
@@ -105,7 +108,11 @@ export async function discover(
     searchAudius(s, signal),
     searchAudius(s, signal, true),
     archivePages(s, signal),
-    client ? lookup(s.title, client, signal) : Promise.resolve([]),
+    client
+      ? blocked.has("Jamendo")
+        ? Promise.reject(Error("cooldown"))
+        : lookup(s.title, client, signal)
+      : Promise.resolve([]),
     commons(s, signal),
     blocked.has("Openverse")
       ? Promise.reject(Error("cooldown"))
@@ -124,6 +131,19 @@ export async function discover(
     blocked.add("Openverse");
   if (voca.status === "rejected" && voca.reason?.message === "HTTP 429")
     blocked.add("VocaDB");
+  if (
+    jam.status === "rejected" &&
+    ["client", "suspended", "HTTP 429"].includes(jam.reason?.message)
+  )
+    blocked.add("Jamendo");
+  const issues: Record<string, string> = {};
+  for (const [name, r] of [
+    ["VocaDB", voca],
+    ["Openverse", ov],
+    ["hearthis.at", hear],
+    ["Jamendo", jam],
+  ] as const)
+    if (r.status === "rejected") issues[name] = failure(r.reason);
   const errors = results.flatMap((r, i) =>
     r.status === "rejected"
       ? [
@@ -142,7 +162,7 @@ export async function discover(
   );
   const openTracks = wiki.status === "fulfilled" ? wiki.value : [];
   let limited = results
-    .slice(0, 5)
+    .filter((_, i) => i < 5 && i !== 3)
     .some((r) => r.status === "rejected" && r.reason?.message === "HTTP 429");
   if (archive.status === "fulfilled")
     for (const page of archive.value) {
@@ -172,6 +192,7 @@ export async function discover(
     archive: archive.status === "fulfilled" ? archive.value : [],
     jamendo: jam.status === "fulfilled" ? jam.value : [],
     errors,
+    issues,
     jamEnabled: !!client,
     limited,
   };

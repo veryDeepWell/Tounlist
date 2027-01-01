@@ -22,17 +22,20 @@
 .sources summary svg {
   flex: none;
 }
-.sources .sourcePicker {
-  padding: 4px 12px 12px;
-  margin-bottom: 12px;
+.sources .quickPlay {
+  background: transparent;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 200px;
 }
-.sources .sourcePicker summary {
-  padding-inline: 3px;
-}
-.sources .sourcePicker .action {
+.sources .quickPlay .action {
   width: 100%;
   justify-content: center;
-  margin-top: 6px;
+  margin: 0;
+}
+.sources .sourcePicker {
+  padding: 0;
+  margin: 0;
 }
 .sources .sourcePicker .choice {
   margin: 6px 0;
@@ -41,6 +44,9 @@
 .searchSources {
   flex-wrap: wrap;
   margin: 10px 0;
+}
+.searchSources p:empty {
+  display: none;
 }
 .searchSources p {
   order: 3;

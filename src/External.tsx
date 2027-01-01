@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
-import { soundCloudLink, jamendoId, lookup, type Hit } from "./providers";
-import { clock } from "./player";
+import { useState } from "react";
+import { soundCloudLink, jamendoId } from "./providers";
+
 import type { Link, Recording } from "./remote";
 type Common = {
   busy: boolean;
@@ -86,109 +86,6 @@ export default function External({
         </div>
       </form>
       <p role="status">{status}</p>
-    </div>
-  );
-}
-export function CatalogSearch({
-  initial,
-  song,
-  busy,
-  store,
-  video,
-}: Common & { initial?: Hit[]; song: Recording; video: (id: string) => void }) {
-  const [client, setClient] = useState(
-    () => localStorage.getItem("jamendoClient") ?? "",
-  );
-  const [status, setStatus] = useState("");
-  const [hits, setHits] = useState<Hit[]>(initial ?? []);
-  useEffect(() => {
-    setHits(initial ?? []);
-    setJam(false);
-    setStatus("");
-  }, [initial]);
-  const [jam, setJam] = useState(false);
-  const [pending, setPending] = useState(false);
-  async function find(isJam: boolean) {
-    setJam(isJam);
-    setHits([]);
-    setPending(true);
-    setStatus("Поиск…");
-    try {
-      const data = await lookup(song.title, isJam ? client : undefined);
-      setHits(data);
-      setStatus(data.length ? "" : "Ничего не найдено.");
-    } catch {
-      setStatus("Поиск недоступен. Проверьте сеть и настройки.");
-    } finally {
-      setPending(false);
-    }
-  }
-  return (
-    <div className="extras">
-      <label>
-        Jamendo Client ID · только на этом устройстве
-        <input
-          autoComplete="off"
-          placeholder="Публичный Client ID"
-          value={client}
-          onChange={(e) => {
-            const v = e.target.value.trim();
-            localStorage.setItem("jamendoClient", v);
-            setClient(v);
-          }}
-        />
-      </label>
-      <div className="load">
-        <button
-          className="add"
-          disabled={pending || !client}
-          onClick={() => find(true)}
-        >
-          Искать в Jamendo
-        </button>
-        <button className="add" disabled={pending} onClick={() => find(false)}>
-          Искать в VocaDB
-        </button>
-      </div>
-      <p role="status">{status}</p>
-      {hits.map((h) => (
-        <div className="result" key={h.id}>
-          <a
-            target="_blank"
-            rel="noreferrer"
-            href={
-              (jam
-                ? "https://www.jamendo.com/track/"
-                : "https://vocadb.net/S/") + h.id
-            }
-          >
-            {h.name} ↗
-          </a>
-          <p>
-            {h.artist} {h.seconds ? clock(h.seconds) : ""}
-          </p>
-          {h.video && (
-            <button className="add" onClick={() => video(h.video!)}>
-              Смотреть на YouTube
-            </button>
-          )}
-          {jam && (
-            <button
-              className="add"
-              disabled={busy}
-              onClick={() =>
-                store({
-                  track_id: song.id,
-                  provider: "jamendo",
-                  external_id: h.id,
-                })
-              }
-            >
-              Привязать Jamendo
-            </button>
-          )}
-        </div>
-      ))}
     </div>
   );
 }

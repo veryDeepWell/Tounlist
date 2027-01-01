@@ -102,12 +102,22 @@ try {
       ]);
     if (url.hostname === "hearthis.at")
       return r.fulfill({ contentType: "text/html", body: "test embed" });
+    if (url.hostname === "api.jamendo.com")
+      return reply(
+        url.searchParams.get("client_id") === "demo"
+          ? {
+              headers: { status: "success" },
+              results: [{ name: "Example Jam", id: 12 }],
+            }
+          : { headers: { status: "failed", code: 11 } },
+      );
     if (url.hostname === "vocadb.net")
       return reply({
         items: [
           {
             id: 12,
             name: "Demo",
+            webLinks: [{ url: "https://artist.bandcamp.com/track/demo" }],
             pvs: [
               {
                 service: "SoundCloud",
@@ -428,8 +438,15 @@ try {
     .click({ timeout: 8000 });
   const group = async (name) =>
     page.locator(".sourceGroup summary").filter({ hasText: name }).click();
-  await group("VocaDB");
+  await group("Jamendo");
   await expect(button("Искать в Jamendo")).toBeDisabled();
+  await page.getByLabel("Jamendo Client ID").fill("invalid");
+  await button("Искать в Jamendo").click();
+  await expect(page.getByText(/Приложение приостановлено/)).toBeVisible();
+  await page.getByLabel("Jamendo Client ID").fill("demo");
+  await button("Искать в Jamendo").click();
+  await expect(page.getByText("Example Jam ↗")).toBeVisible();
+  await page.getByLabel("Jamendo Client ID").fill("");
   await group("Audius");
   await expect(button("Привязать Audius")).toBeEnabled();
   await expect(page.locator(".albumHead img")).toHaveAttribute(
@@ -439,7 +456,10 @@ try {
   await button("Открыть Spotify").click();
   await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
   await button("К источникам").click();
-  await page.locator(".sourcePicker summary").click();
+  await expect(page.locator(".sources details:not(.sourceGroup)")).toHaveCount(
+    0,
+  );
+  await group("Автовыбор");
   await page.locator(".choice").filter({ hasText: "Deezer" }).click();
   await expect(page.getByText("Ваш выбор · Deezer")).toBeVisible();
   await button("Открыть Deezer").click();
@@ -539,6 +559,7 @@ try {
   ).toHaveAttribute("src", "https://archive.org/embed/demo");
   await button("К источникам").click();
   await group("hearthis.at");
+  await button("Искать в hearthis.at").click();
   await button("Слушать в hearthis.at").click();
   await expect(page.locator('iframe[title="hearthis.at"]')).toHaveAttribute(
     "src",
@@ -562,6 +583,7 @@ try {
   await group("VocaDB");
   await expect(button("Смотреть на YouTube")).toBeVisible();
   await button("Искать в VocaDB").click();
+  await expect(page.getByText("Bandcamp ↗")).toBeVisible();
   await button("Смотреть на YouTube").click();
   await expect(page.locator('iframe[title="YouTube"]')).toHaveAttribute(
     "src",
@@ -571,6 +593,19 @@ try {
   await group("Openverse");
   await expect(page.getByText(/· Превью/)).toBeVisible();
   await button("Искать в Openverse").click();
+  await expect(button("Искать в Openverse")).toBeEnabled();
+  await page.route("https://api.openverse.org/**", (r) =>
+    r.fulfill({
+      status: 429,
+      headers: { "Access-Control-Allow-Origin": origin },
+      json: { detail: "Expected available in 120 seconds." },
+    }),
+  );
+  await button("Искать в Openverse").click();
+  await expect(page.getByText(/Лимит запросов. Повторить после/)).toBeVisible();
+  await expect(button("Искать в Openverse")).toBeDisabled();
+  await page.unroute("https://api.openverse.org/**");
+  await page.evaluate(() => localStorage.removeItem("tonlist:retry:Openverse"));
   await expect(page.getByText(/· Превью/)).toBeVisible();
   await button("К списку").click();
   await expect(button("Слушать New song")).toBeVisible();
