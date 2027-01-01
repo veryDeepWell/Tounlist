@@ -69,6 +69,7 @@ it("skips Google for archive matches and continues after Openverse throttling", 
   const hosts: string[] = [];
   vi.stubGlobal("fetch", async (u: URL) => {
     hosts.push(u.hostname);
+    if (u.hostname === "open.audio") return Response.json({ results: [] });
     if (u.hostname === "api-v2.hearthis.at") return Response.json([]);
     if (u.hostname === "api.openverse.org")
       return new Response(null, { status: 429 });

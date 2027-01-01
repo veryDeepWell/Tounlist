@@ -1,3 +1,4 @@
+import { searchOpenAudio } from "./openAudio";
 import { failure } from "./catalogRequest";
 import { searchHear, type HearHit } from "./hearthis";
 import { searchAudius, type Lookup, type Candidate } from "./audius";
@@ -123,8 +124,13 @@ export async function discover(
     blocked.has("hearthis.at")
       ? Promise.reject(Error("cooldown"))
       : searchHear(s, signal),
+    blocked.has("open.audio")
+      ? Promise.reject(Error("cooldown"))
+      : searchOpenAudio(s, signal),
   ]);
-  const [one, two, archive, jam, wiki, ov, voca, hear] = results;
+  const [one, two, archive, jam, wiki, ov, voca, hear, oa] = results;
+  if (oa.status === "rejected" && oa.reason?.message === "HTTP 429")
+    blocked.add("open.audio");
   if (hear.status === "rejected" && hear.reason?.message === "HTTP 429")
     blocked.add("hearthis.at");
   if (ov.status === "rejected" && ov.reason?.message === "HTTP 429")
@@ -138,6 +144,7 @@ export async function discover(
     blocked.add("Jamendo");
   const issues: Record<string, string> = {};
   for (const [name, r] of [
+    ["open.audio", oa],
     ["VocaDB", voca],
     ["Openverse", ov],
     ["hearthis.at", hear],
@@ -156,11 +163,13 @@ export async function discover(
             "Openverse",
             "VocaDB",
             "hearthis.at",
+            "open.audio",
           ][i],
         ]
       : [],
   );
   const openTracks = wiki.status === "fulfilled" ? wiki.value : [];
+  if (oa.status === "fulfilled") openTracks.unshift(...oa.value);
   let limited = results
     .filter((_, i) => i < 5 && i !== 3)
     .some((r) => r.status === "rejected" && r.reason?.message === "HTTP 429");
@@ -168,7 +177,9 @@ export async function discover(
     for (const page of archive.value) {
       if (!page.publicId || limited) continue;
       try {
-        openTracks.push(...(await archiveTracks(page.publicId, signal)));
+        openTracks.push(
+          ...(await archiveTracks(page.publicId, signal, s.title)),
+        );
       } catch (e) {
         limited = e instanceof Error && e.message === "HTTP 429";
         errors.push("Файлы Internet Archive");

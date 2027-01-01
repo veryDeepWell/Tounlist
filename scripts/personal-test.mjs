@@ -88,6 +88,28 @@ try {
       });
     if (url.hostname === "www.youtube.com" || url.pathname === "/embed/demo")
       return r.fulfill({ contentType: "text/html", body: "test embed" });
+    if (url.hostname === "open.audio" && url.pathname === "/api/v2/tracks/")
+      return reply({
+        results:
+          url.searchParams.get("q") === "New song"
+            ? [
+                {
+                  id: 123,
+                  title: "New song CC0",
+                  is_local: true,
+                  is_playable: true,
+                  content_category: "music",
+                  license: "cc0-1.0",
+                  listen_url:
+                    "/api/v2/listen/12345678-abcd-4567-abcd-123456789abc/",
+                  artist_credit: [{ credit: "Artist" }],
+                  uploads: [
+                    { is_local: true, mimetype: "audio/ogg", duration: 92 },
+                  ],
+                },
+              ]
+            : [],
+      });
     if (url.hostname === "api-v2.hearthis.at")
       return reply([
         {
@@ -550,7 +572,11 @@ try {
   await expect(page.getByText("Alternate 0", { exact: true })).toBeHidden();
   await expect(page.getByText("Song.ogg", { exact: true })).toBeVisible();
   await expect(page.getByText("Demo.mp3", { exact: true })).toBeVisible();
-  await expect(button("Привязать поток")).toHaveCount(2);
+  await expect(button("Привязать поток")).toHaveCount(3);
+  await expect(page.getByText("New song CC0", { exact: true })).toBeVisible();
+  await button("Искать в open.audio").click();
+  await expect(button("Искать в open.audio")).toBeEnabled();
+  await expect(button("Привязать поток")).toHaveCount(3);
   await group("Internet Archive");
   await expect(page.getByText(/Archive result/)).toBeVisible();
   await button("Открыть в Archive").click();

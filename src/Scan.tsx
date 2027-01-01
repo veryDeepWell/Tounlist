@@ -148,6 +148,11 @@ export function useScan(owner: string, tracks?: Recording[]) {
   function record(id: string, data: Discovery) {
     const r = { ...data, at: Date.now() };
     const old = reports.get(id);
+    if (data.errors.includes("open.audio") && old?.openTracks)
+      r.openTracks = [
+        ...old.openTracks.filter((t) => t.source === "open.audio"),
+        ...(r.openTracks ?? []).filter((t) => t.source !== "open.audio"),
+      ];
     if (data.errors.includes("Jamendo") && old?.jamendo)
       r.jamendo = old.jamendo;
     if (data.errors.includes("Openverse") && old?.openverse)
@@ -196,7 +201,7 @@ export function useScan(owner: string, tracks?: Recording[]) {
           if (!active) return;
           failures.current =
             data.errors.filter((e) => e !== "YouTube").length >=
-            (data.jamEnabled ? 8 : 7)
+            (data.jamEnabled ? 9 : 8)
               ? failures.current + 1
               : 0;
           if (data.limited || failures.current >= 3) {
@@ -310,7 +315,8 @@ export default function Scan({
         <div className="scanBody">
           <p>
             Поиск по названию и исполнителю · Audius, Commons, Internet Archive,
-            Openverse, hearthis.at, VocaDB и Jamendo с Client ID.
+            Openverse, hearthis.at, VocaDB и Jamendo с Client ID. В open.audio
+            уходит только название.
           </p>
           <p>
             Держите страницу открытой. Прогресс и результаты сохраняются в этом
@@ -392,7 +398,15 @@ export default function Scan({
                 Вероятные совпадения Audius ·{" "}
                 {ids.filter((id) => likely(reports.get(id))).length}
                 <br />
-                Прямые варианты ·{" "}
+                open.audio ·{" "}
+                {
+                  ids.filter((id) =>
+                    reports
+                      .get(id)
+                      ?.openTracks?.some((t) => t.source === "open.audio"),
+                  ).length
+                }{" "}
+                · Прямые варианты ·{" "}
                 {ids.filter((id) => reports.get(id)?.openTracks?.length).length}
                 <br />
                 Ошибки поиска · {retry.length}

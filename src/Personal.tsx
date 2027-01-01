@@ -1,3 +1,4 @@
+import { searchOpenAudio } from "./openAudio";
 import { originalAudio } from "./providers";
 import { validHear } from "./hearthis";
 import type { Option } from "./ranking";
@@ -24,7 +25,7 @@ function audioChoices(opts: Option[], data?: Discovery) {
   }
   return choices;
 }
-import { catalogs } from "./catalogRequest";
+import { catalogs, explain, retryAt, failure } from "./catalogRequest";
 import { MoreSources, Group } from "./CatalogGroups";
 import { extraPlayer } from "./moreSources";
 import { videos } from "./videoSearch";
@@ -723,6 +724,38 @@ function Sources({
     setResults(initial?.audius);
   }, [initial]);
   const [shown, show] = useState(3);
+  const [checkingAudio, checkAudio] = useState(false);
+  const [audioNote, setAudioNote] = useState("");
+  async function findAudio() {
+    checkAudio(true);
+    setAudioNote("");
+    const next: Discovery = {
+      audius: [],
+      archive: [],
+      jamendo: [],
+      jamEnabled: false,
+      partial: !related,
+      ...related,
+      errors: related?.errors.filter((e) => e !== "open.audio") ?? [],
+      issues: { ...related?.issues },
+    };
+    delete next.issues!["open.audio"];
+    try {
+      const tracks = await searchOpenAudio(song, AbortSignal.timeout(14000));
+      next.openTracks = [
+        ...tracks,
+        ...(related?.openTracks ?? []).filter((t) => t.source !== "open.audio"),
+      ];
+      if (!tracks.length)
+        setAudioNote("В open.audio нет подходящих записей CC0");
+    } catch (e) {
+      next.errors.push("open.audio");
+      next.issues!["open.audio"] = failure(e);
+    } finally {
+      checkAudio(false);
+    }
+    onSearch(next);
+  }
   function renderTrack(t: OpenTrack) {
     const link: Link = {
       track_id: song.id,
@@ -737,7 +770,10 @@ function Sources({
           <a href={t.page} target="_blank" rel="noreferrer">
             {t.source} ↗
           </a>{" "}
-          · {t.license} · {t.url.split(".").pop()?.toUpperCase()}
+          · {t.license} ·{" "}
+          {t.source === "open.audio"
+            ? [t.artist, clock(t.seconds!)].filter(Boolean).join(" · ")
+            : t.url.split(".").pop()?.toUpperCase()}
         </p>
         <div className="load">
           <button
@@ -747,7 +783,7 @@ function Sources({
               play({
                 ...fromLink(song, link),
                 title: t.title,
-                artist: t.source,
+                artist: t.artist || t.source,
               })
             }
           >
@@ -880,9 +916,10 @@ function Sources({
         <p role="status">{notice}</p>
         <button
           className="add"
-          disabled={busy || searching}
+          disabled={busy || searching || checkingAudio}
           onClick={async () => {
             setBusy(true);
+            setAudioNote("");
             setNotice("Ищем источники…");
             show(3);
 
@@ -923,7 +960,7 @@ function Sources({
         )}
       </div>
       {related?.errors
-        .filter((e) => !catalogs.some((c) => c === e))
+        .filter((e) => e !== "open.audio" && !catalogs.some((c) => c === e))
         .map((e) => (
           <p role="alert" key={e}>
             Нет ответа от {e}
@@ -1011,11 +1048,34 @@ function Sources({
             ))}
           </Group>
         )}
-        {!!related?.openTracks?.length && (
-          <Group label="Прямые варианты" count={related.openTracks.length}>
-            {related.openTracks.map(renderTrack)}
-          </Group>
-        )}
+        <Group
+          label="Прямые варианты"
+          count={related?.openTracks?.length || undefined}
+          badge={
+            related?.errors.includes("open.audio")
+              ? "open.audio · сбой"
+              : undefined
+          }
+        >
+          <button
+            className="add"
+            disabled={busy || checkingAudio || searching}
+            onClick={findAudio}
+          >
+            {checkingAudio ? "Ищем…" : "Искать в open.audio"}
+          </button>
+          {related?.errors.includes("open.audio") ? (
+            <p role="status">
+              {retryAt("open.audio")
+                ? "Лимит open.audio до " +
+                  new Date(retryAt("open.audio")).toLocaleString("ru-RU")
+                : explain(related.issues?.["open.audio"])}
+            </p>
+          ) : (
+            audioNote && <p role="status">{audioNote}</p>
+          )}
+          {related?.openTracks?.map(renderTrack)}
+        </Group>
         {!!results?.length && (
           <Group label="Audius" count={results.length}>
             {results.slice(0, shown).map((t) => {
@@ -1107,7 +1167,7 @@ function Sources({
             setNotice("");
             onSearch(data);
           }}
-          busy={busy}
+          busy={busy || checkingAudio}
           store={store}
         />
         <Group label="Привязки и настройки" count={links.length || undefined}>

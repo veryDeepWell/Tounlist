@@ -5,8 +5,9 @@ export const catalogs = [
   "Jamendo",
 ] as const;
 export type Catalog = (typeof catalogs)[number];
-const key = (name: Catalog) => "tonlist:retry:" + name;
-export function retryAt(name: Catalog) {
+type Service = Catalog | "open.audio";
+const key = (name: Service) => "tonlist:retry:" + name;
+export function retryAt(name: Service) {
   try {
     const time = Number(localStorage.getItem(key(name)));
     return time > Date.now() ? time : 0;
@@ -14,7 +15,7 @@ export function retryAt(name: Catalog) {
     return 0;
   }
 }
-export function delayCatalog(name: Catalog, header: string | null) {
+export function delayCatalog(name: Service, header: string | null) {
   const time =
     header && /^\d+$/.test(header)
       ? Date.now() + Number(header) * 1000
@@ -27,7 +28,7 @@ export function delayCatalog(name: Catalog, header: string | null) {
   }
 }
 export async function catalogJSON(
-  name: Catalog,
+  name: Service,
   url: URL,
   signal: AbortSignal,
 ) {

@@ -2,7 +2,9 @@ import type { Lookup } from "./audius";
 
 export type OpenTrack = {
   title: string;
-  source: "Wikimedia Commons" | "Internet Archive";
+  source: "Wikimedia Commons" | "Internet Archive" | "open.audio";
+  artist?: string;
+  seconds?: number;
   license: "CC0" | "Public Domain";
   url: string;
   page: string;
@@ -15,6 +17,17 @@ export function validOpen(t: OpenTrack) {
     typeof t.page !== "string"
   )
     return false;
+  if (t.source === "open.audio")
+    return (
+      t.license === "CC0" &&
+      typeof t.artist === "string" &&
+      Number.isFinite(t.seconds) &&
+      t.seconds! > 0 &&
+      /^https:\/\/open\.audio\/library\/tracks\/[1-9]\d*$/.test(t.page) &&
+      /^https:\/\/open\.audio\/api\/v2\/listen\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/$/.test(
+        t.url,
+      )
+    );
   try {
     const u = new URL(t.url);
     if (
@@ -129,6 +142,7 @@ type FileInfo = { name: string; title?: string; private?: boolean | string };
 export async function archiveTracks(
   id: string,
   signal: AbortSignal,
+  targetTitle = "",
 ): Promise<OpenTrack[]> {
   if (!/^[\w-][\w.-]*$/.test(id) || id === ".." || id === ".") return [];
   const data = await getJSON(
@@ -144,6 +158,15 @@ export async function archiveTracks(
     data.metadata.mediatype !== "audio"
   )
     return [];
+  const norm = (s: string) =>
+    s
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, "");
+  const target = norm(targetTitle);
+  const rank = (t: OpenTrack) =>
+    Number(!!target && norm(t.title).includes(target)) * 2 +
+    Number(/\.mp3$/i.test(t.url));
   const files: FileInfo[] = data.files;
   return files
     .flatMap((f): OpenTrack[] => {
@@ -151,7 +174,7 @@ export async function archiveTracks(
         return [];
       const t: OpenTrack = {
         source: "Internet Archive",
-        title: f.title || f.name,
+        title: (typeof f.title === "string" && f.title) || f.name,
         license,
         page: "https://archive.org/details/" + id,
         url:
@@ -162,8 +185,6 @@ export async function archiveTracks(
       };
       return validOpen(t) ? [t] : [];
     })
-    .sort(
-      (a, b) => Number(/\.mp3$/i.test(b.url)) - Number(/\.mp3$/i.test(a.url)),
-    )
+    .sort((a, b) => rank(b) - rank(a))
     .slice(0, 8);
 }
