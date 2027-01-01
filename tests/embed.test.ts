@@ -19,8 +19,27 @@ it("requires playback, ignores pauses and advances at most once", () => {
   expect(end(ended)).toBe(true);
   expect(end(ended)).toBe(false);
 });
-it("does not interpret a preview as a complete recording", () => {
+it("advances at the actual end of a shorter preview", () => {
   const end = endDetector(uri, 190000);
   expect(end({ ...playing, duration: 30000 })).toBe(false);
-  expect(end({ ...ended, duration: 30000, position: 30000 })).toBe(false);
+  expect(end({ ...ended, duration: 30000, position: 30000 })).toBe(true);
+});
+it("remembers a preview duration when the final event clears it", () => {
+  const end = endDetector(uri, 190000);
+  expect(end({ ...playing, duration: 30000, position: 29500 })).toBe(false);
+  expect(end({ ...ended, duration: 0, position: 0 })).toBe(true);
+});
+it("accepts a reset near the end but not a pause halfway through", () => {
+  const end = endDetector(uri, 0);
+  expect(end(playing)).toBe(false);
+  expect(end({ ...ended, position: 0 })).toBe(false);
+  expect(end({ ...playing, position: 189100 })).toBe(false);
+  expect(end({ ...ended, position: 0, playingURI: undefined })).toBe(true);
+});
+it("accepts a final unpaused tick and ignores stale events", () => {
+  const end = endDetector(uri, 190000);
+  expect(end({ ...ended, playingURI: "spotify:track:old" })).toBe(false);
+  expect(end(playing)).toBe(false);
+  expect(end({ ...ended, isPaused: false })).toBe(true);
+  expect(end(ended)).toBe(false);
 });

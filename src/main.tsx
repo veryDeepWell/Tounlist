@@ -19,7 +19,6 @@ import {
   ListMusic,
   Activity,
   ChevronDown,
-  Volume2,
   X,
 } from "lucide-react";
 import {
@@ -32,6 +31,7 @@ import {
 } from "./player";
 import type { Session } from "./embed";
 import ServiceDeck from "./ServiceDeck";
+import { Volume, useMasterVolume } from "./Volume";
 import Artwork from "./Artwork";
 import "./style.css";
 import "./playing.css";
@@ -57,6 +57,10 @@ function App() {
   const [personal, setPersonal] = useState(false);
   const [account, setAccount] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
+  const master = useMasterVolume();
+  useEffect(() => {
+    if (audio.current) audio.current.volume = master.level;
+  }, [master.level]);
   const [queue, setQueue] = useState(samples);
   const [index, setIndex] = useState(0);
   const current = queue[index];
@@ -343,6 +347,7 @@ function App() {
     <main className={service ? "withService" : ""}>
       {service && (
         <ServiceDeck
+          master={master}
           session={service}
           update={open}
           library={() => {
@@ -586,18 +591,7 @@ function App() {
               {message && <p role="alert">{message}</p>}
             </div>
           )}
-          <label className="volume">
-            <Volume2 size={17} />
-            <input
-              aria-label="Громкость"
-              type="range"
-              min="0"
-              max="1"
-              defaultValue="1"
-              step=".01"
-              onChange={(e) => (audio.current!.volume = +e.target.value)}
-            />
-          </label>
+          {!service && <Volume master={master} />}
         </section>
         <aside>
           <nav aria-label="Разделы плеера">

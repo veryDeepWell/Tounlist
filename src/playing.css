@@ -157,8 +157,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.expanded .volume {
-  display: none;
+.expanded .volume,
+.widgetView .volume {
+  display: flex;
+  width: min(100%, 480px);
+  margin: 0 auto;
+  min-height: 30px;
+}
+.volume input {
+  min-width: 0;
+}
+.volume small {
+  min-width: 38px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .expanded .transport {
   flex-direction: column;

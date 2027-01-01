@@ -9,17 +9,21 @@ import {
   Pause,
 } from "lucide-react";
 import Artwork from "./Artwork";
-import { attach, type Session } from "./embed";
+import { attach, type Entry, type Session } from "./embed";
+import { Volume, type Master } from "./Volume";
+import YouTubePlayer from "./YouTubePlayer";
 import { clock } from "./player";
 import { extraPlayer } from "./moreSources";
 
 export default function ServiceDeck({
+  master,
   session,
   update,
   library,
   sources,
 }: {
   session: Session;
+  master: Master;
   update: (s?: Session) => void;
   library: () => void;
   sources: (id: string) => void;
@@ -29,6 +33,7 @@ export default function ServiceDeck({
   const extra = extraPlayer(item.embed);
   const deezer = item.embed.startsWith("deezer:");
   const spotify = item.embed.startsWith("spotify:");
+  const youtube = item.embed.startsWith("youtube:");
   const [plain, setPlain] = useState(() => {
     try {
       return localStorage.getItem("tonlist:plainSpotify") === "1";
@@ -37,13 +42,32 @@ export default function ServiceDeck({
     }
   });
   const [plainSC, setPlainSC] = useState(false);
-  const manual = spotify ? plain : plainSC;
+  const manual = spotify ? plain : !extra && !deezer && plainSC;
   const [reported, report] = useState(0);
   const [auto, setAuto] = useState(true);
   const [toggle, setToggle] = useState<(() => void) | null>(null);
   const [playing, setPlaying] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const end = useRef(() => {});
+  const controller = useRef<((entry: Entry) => void) | null>(null);
+  const cleanup = useRef(() => {});
+  const last = useRef("");
+  const gain = useRef<((level: number) => void) | null>(null);
+  const level = useRef(master.level);
+  level.current = master.level;
+  const [adjustable, adjust] = useState(false);
+  const [ytReady, setYTReady] = useState(false);
+  useEffect(() => {
+    gain.current?.(master.level);
+  }, [master.level]);
+  useEffect(
+    () => () => {
+      cleanup.current();
+      controller.current = null;
+      gain.current = null;
+    },
+    [],
+  );
   function move(offset: number) {
     if (items[index + offset]) update({ ...session, index: index + offset });
   }
@@ -51,25 +75,48 @@ export default function ServiceDeck({
     if (auto) move(1);
   };
   useEffect(() => {
-    let finished = false;
-    setToggle(null);
     setPlaying(false);
     report(0);
-    return attach(
+    if (
+      spotify &&
+      !manual &&
+      controller.current &&
+      last.current !== item.embed
+    ) {
+      last.current = item.embed;
+      try {
+        controller.current(item);
+        return;
+      } catch {
+        /* Recreate a failed controller. */
+      }
+    }
+    last.current = item.embed;
+    cleanup.current();
+    cleanup.current = () => {};
+    controller.current = null;
+    gain.current = null;
+    adjust(false);
+    setToggle(null);
+    if (youtube) return;
+    cleanup.current = attach(
       host.current!,
       item,
-      () => {
-        if (!finished) {
-          finished = true;
-          end.current();
-        }
-      },
+      () => end.current(),
       manual,
       (action) => setToggle(() => action),
       setPlaying,
       report,
+      (load) => {
+        controller.current = load;
+      },
+      (apply) => {
+        gain.current = apply;
+        apply(level.current);
+        adjust(true);
+      },
     );
-  }, [item.embed, item.duration, manual]);
+  }, [item.embed, item.duration, manual, index]);
   useEffect(() => {
     if (compact) return;
     document.body.style.overflow = "hidden";
@@ -112,7 +159,30 @@ export default function ServiceDeck({
         <h2>{item.title}</h2>
         <p>{item.artist}</p>
       </div>
-      <div className="serviceHost" ref={host} />
+      {youtube ? (
+        <YouTubePlayer
+          enabled={setYTReady}
+          id={item.embed.slice(8)}
+          index={index}
+          level={master.level}
+          finish={() => end.current()}
+        />
+      ) : (
+        <div className="serviceHost" ref={host} />
+      )}
+      {!compact && (youtube ? ytReady : adjustable) && (
+        <Volume master={master} />
+      )}
+      {youtube && ytReady && items.length > 1 && (
+        <label>
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => setAuto(e.target.checked)}
+          />{" "}
+          Автопереход
+        </label>
+      )}
       {extra ? (
         <div className="row">
           {items.length > 1 && (
@@ -201,7 +271,13 @@ export default function ServiceDeck({
                       : ""}
                   </p>
                 )}
-                <p>Если звук не начался, нажмите ▶ в плеере {item.label}.</p>
+                {manual ? (
+                  <p>Для автоперехода нажмите «Вернуть управление».</p>
+                ) : !toggle ? (
+                  <p>Автопереход недоступен без связи с виджетом.</p>
+                ) : spotify ? (
+                  <p>Громкость Spotify регулируется отдельно.</p>
+                ) : null}
                 <div className="row">
                   <label>
                     <input

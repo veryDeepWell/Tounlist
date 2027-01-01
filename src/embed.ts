@@ -19,6 +19,7 @@ type SpotifyEvent = {
   };
 };
 type SpotifyController = {
+  loadUri: (uri: string) => void;
   togglePlay: () => void;
   addListener: (name: string, fn: (event: SpotifyEvent) => void) => void;
   play: () => void;
@@ -32,6 +33,7 @@ type SpotifyAPI = {
   ) => void;
 };
 type SoundCloudWidget = {
+  setVolume: (volume: number) => void;
   toggle: () => void;
   bind: (name: string, cb: () => void) => void;
   unbind: (name: string) => void;
@@ -89,26 +91,38 @@ function scAPI() {
     },
   ));
 }
-// Only advance after observed playback near the actual end. Ignore previews and pauses elsewhere.
+// The widget may play a shorter preview and reset the cursor on completion.
 export function endDetector(uri: string, expected: number) {
   let progressed = false,
-    finished = false;
+    finished = false,
+    last = 0;
   return (data: SpotifyEvent["data"]) => {
     if (
       finished ||
-      data.playingURI !== uri ||
+      (data.playingURI && data.playingURI !== uri) ||
       data.isBuffering ||
-      !Number.isFinite(data.duration) ||
-      Math.abs(data.duration - expected) > 5000 ||
-      data.duration <= 0
+      !Number.isFinite(data.position) ||
+      data.position < 0
     )
       return false;
+    if (data.duration > 0 && Number.isFinite(data.duration))
+      expected = data.duration;
+    const length = expected;
+    if (!length || length < 1000) return false;
+    const reset =
+      data.isPaused &&
+      data.position === 0 &&
+      last >= length - 1500 &&
+      last <= length + 500;
     if (!data.isPaused && data.position > 0) progressed = true;
+    last = data.position;
     if (
       progressed &&
-      data.isPaused &&
-      data.position >= data.duration - 250 &&
-      data.position <= data.duration + 1000
+      (reset ||
+        ((data.isPaused
+          ? data.position >= length - 350
+          : data.position >= length) &&
+          data.position <= length + 1000))
     ) {
       finished = true;
       return true;
@@ -124,6 +138,8 @@ export function attach(
   controls: (toggle: (() => void) | null) => void,
   playing: (state: boolean) => void,
   duration: (ms: number) => void,
+  reuse: (load: ((next: Entry) => void) | null) => void,
+  gain: (set: (volume: number) => void) => void,
 ) {
   let alive = true,
     failed = false,
@@ -152,6 +168,7 @@ export function attach(
   function fallback() {
     if (!alive || failed) return;
     failed = true;
+    reuse(null);
     controls(null);
     clearTimeout(timer);
     cleanup();
@@ -168,8 +185,8 @@ export function attach(
       if (!alive) return;
       const target = document.createElement("div");
       host.replaceChildren(target);
-      const uri = "spotify:track:" + item.embed.slice(8);
-      const end = endDetector(uri, item.duration);
+      let uri = "spotify:track:" + item.embed.slice(8);
+      let end = endDetector(uri, item.duration);
       timer = window.setTimeout(fallback, 9000);
       api.createController(
         target,
@@ -190,18 +207,26 @@ export function attach(
             const iframe = host.querySelector("iframe");
             if (iframe) iframe.title = "Spotify";
             controls(() => c.togglePlay());
+            reuse((next) => {
+              item = next;
+              uri = "spotify:track:" + next.embed.slice(8);
+              end = endDetector(uri, next.duration);
+              c.loadUri(uri);
+              c.play();
+            });
             c.play();
           });
           c.addListener("playback_started", () => {
             if (current()) playing(true);
           });
           c.addListener("playback_update", (e) => {
-            if (!current() || !e.data) return;
             if (
-              (!e.data.playingURI || e.data.playingURI === uri) &&
-              Number.isFinite(e.data.duration) &&
-              e.data.duration > 0
+              !current() ||
+              !e.data ||
+              (e.data.playingURI && e.data.playingURI !== uri)
             )
+              return;
+            if (Number.isFinite(e.data.duration) && e.data.duration > 0)
               duration(e.data.duration);
             playing(!e.data.isPaused);
             if (end(e.data)) finish();
@@ -217,6 +242,7 @@ export function attach(
       w.bind(events.READY, () => {
         if (alive) {
           controls(() => w.toggle());
+          gain((value) => w.setVolume(Math.round(value * 100)));
           w.play();
         }
       });

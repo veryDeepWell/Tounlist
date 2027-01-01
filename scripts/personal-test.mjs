@@ -34,7 +34,7 @@ try {
       {
         ...song,
         id: "next",
-        youtube_candidate: null,
+        youtube_candidate: "Test0000004",
         title: "Next title",
         spotify_id: "b".repeat(22),
         audius_candidate: null,
@@ -64,6 +64,28 @@ try {
         token_type: "bearer",
       });
     if (url.pathname === "/auth/v1/logout") return reply({});
+    if (url.pathname === "/iframe_api")
+      return r.fulfill({
+        contentType: "application/javascript",
+        body: `
+      window.YT={Player:class {
+        constructor(node,{videoId,events}){
+          this.frame=document.createElement("iframe")
+          this.events=events
+          node.replaceWith(this.frame)
+          this.frame.src="https://www.youtube.com/embed/"+videoId
+          window.testYouTubeEnd=()=>events.onStateChange({data:0})
+          events.onReady({target:this})
+        }
+        getIframe(){return this.frame}
+        setVolume(level){this.frame.dataset.volume=level}
+        playVideo(){this.events.onStateChange({data:1})}
+        loadVideoById(id){this.frame.src="https://www.youtube.com/embed/"+id;this.playVideo()}
+        destroy(){this.frame.remove()}
+      }}
+      window.onYouTubeIframeAPIReady()
+    `,
+      });
     if (url.hostname === "www.youtube.com" || url.pathname === "/embed/demo")
       return r.fulfill({ contentType: "text/html", body: "test embed" });
     if (url.hostname === "vocadb.net")
@@ -206,7 +228,8 @@ try {
         node.replaceWith(element)
         const listeners={}
         let paused=true
-        callback({addListener:(key,fn)=>listeners[key]=fn,play(){element.dataset.started="yes";paused=false;listeners.playback_started()},togglePlay(){paused=!paused;listeners.playback_update({data:{isPaused:paused,playingURI:uri,position:500,duration:98000}})},destroy(){element.remove()}})
+        callback({loadUri(next){uri=next;element.dataset.uri=next;delete element.dataset.started},addListener:(key,fn)=>listeners[key]=fn,play(){element.dataset.started="yes";paused=false;listeners.playback_started()},togglePlay(){paused=!paused;listeners.playback_update({data:{isPaused:paused,playingURI:uri,position:500,duration:98000}})},destroy(){element.remove()}})
+        window.testPreviewEnd=()=>[29500,0].forEach(position=>listeners.playback_update({data:{position,playingURI:uri,duration:30000,isPaused:!position}}))
         window.testFinish=()=>[300,98000,98000].forEach(position=>listeners.playback_update({data:{position,playingURI:uri,duration:98000,isPaused:position===98000}}))
         window.testPreview=()=>listeners.playback_update({data:{position:200,duration:30000,playingURI:uri,isPaused:false}})
         listeners.ready()
@@ -219,7 +242,7 @@ try {
         body: `
     window.SC={Widget:Object.assign(frame=>({
       bind(k,cb){if(k==="ready")cb();if(k==="finish")window.testFinish=cb},
-      unbind(){},play(){frame.dataset.started="yes"},toggle(){frame.dataset.toggle="yes"}
+      unbind(){},setVolume(v){frame.dataset.volume=v},play(){frame.dataset.started="yes"},toggle(){frame.dataset.toggle="yes"}
     }),{Events:{READY:"ready",FINISH:"finish",PLAY:"play",PAUSE:"pause"}})}
     `,
       });
@@ -290,16 +313,48 @@ try {
   });
   await page.goto(origin);
   const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.setViewportSize({ width: 1366, height: 830 });
+  const volume = page.getByLabel("Громкость", { exact: true });
+  const changeVolume = async (v) =>
+    volume.evaluate((el, v) => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      ).set.call(el, String(v));
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }, v);
+  await changeVolume(0);
+  await expect(page.locator("audio")).toHaveJSProperty("volume", 0);
+  await page.reload();
+  await expect(page.locator("audio")).toHaveJSProperty("volume", 0);
+  await changeVolume(0.37);
+  await page.reload();
+  await expect(volume).toHaveValue("0.37");
+  await expect(page.locator("audio")).toHaveJSProperty("volume", 0.37);
   await button("Аккаунт").click();
   await page.getByLabel("Электронная почта").fill(user.email);
   await page.getByLabel("Пароль").fill("offline-test-value");
   await button("Войти").click();
   await page.getByLabel("Источник", { exact: true }).selectOption("youtube");
-  await expect(page.locator(".personal .song")).toHaveCount(1);
+  await expect(page.locator(".personal .song")).toHaveCount(2);
   await button("Слушать Test title").click();
   await expect(page.locator('iframe[title="YouTube"]')).toHaveAttribute(
     "src",
     "https://www.youtube.com/embed/Test0000003",
+  );
+  await expect(page.locator(".serviceHost iframe")).toHaveAttribute(
+    "data-volume",
+    "37",
+  );
+  await changeVolume(0.28);
+  await page.evaluate(() => window.testYouTubeEnd());
+  await expect(page.locator(".serviceHost iframe")).toHaveAttribute(
+    "src",
+    "https://www.youtube.com/embed/Test0000004",
+  );
+  await expect(page.locator(".serviceHost iframe")).toHaveAttribute(
+    "data-volume",
+    "28",
   );
   await button("К источникам").click();
   await page.getByLabel("Источник", { exact: true }).selectOption("");
@@ -323,12 +378,26 @@ try {
   ).toBeVisible();
   await page.evaluate(() => window.testFinish());
   await expect(page.locator(".serviceTitle h2")).toHaveText("Next title");
+  await expect(firstFrame).toHaveAttribute("data-identity", "first");
+  await expect(firstFrame).toHaveAttribute(
+    "data-uri",
+    "spotify:track:" + "b".repeat(22),
+  );
+  await expect(firstFrame).toHaveAttribute("data-started", "yes");
+  await button("Предыдущий онлайн-трек").click();
+  await expect(firstFrame).toHaveAttribute(
+    "data-uri",
+    "spotify:track:" + "a".repeat(22),
+  );
+  await page.evaluate(() => window.testPreviewEnd());
+  await expect(page.locator(".serviceTitle h2")).toHaveText("Next title");
   await button("Предыдущий онлайн-трек").click();
   await expect(page.locator(".serviceTitle h2")).toHaveText("Test title");
   await button("Обычный виджет").click();
   await expect(firstFrame).not.toHaveAttribute("data-started", "yes");
   await button("Вернуть управление").click();
   await expect(firstFrame).toHaveAttribute("data-started", "yes");
+  await page.setViewportSize({ width: 375, height: 812 });
   await button("К трекам").click();
   await page.getByRole("button", { name: /Test list/ }).click();
   await button("Слушать").click();
@@ -375,6 +444,10 @@ try {
   await expect(page.locator('iframe[title="SoundCloud"]')).toHaveAttribute(
     "data-started",
     "yes",
+  );
+  await expect(page.locator('iframe[title="SoundCloud"]')).toHaveAttribute(
+    "data-volume",
+    "28",
   );
   await page.evaluate(() => window.testFinish());
   await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
