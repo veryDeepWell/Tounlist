@@ -239,9 +239,9 @@ export default function AddTrack({
           </select>
         </label>
         <p>
-          Поиск передаёт название и исполнителя в Audius и Internet Archive.
-          Jamendo доступен с Client ID. Ссылка отправляется в Spotify без
-          параметров.
+          Поиск передаёт название и исполнителя в Audius, Wikimedia Commons и
+          Internet Archive. Jamendo доступен с Client ID. Ссылка отправляется в
+          Spotify без параметров.
         </p>
         <button className="action" disabled={busy || saving}>
           <Search size={16} />
@@ -268,6 +268,8 @@ export default function AddTrack({
             </div>
           ))}
           <p>
+            Прямые варианты · {result.openTracks?.length ?? 0}
+            <br />
             Internet Archive · {result.archive.length} · Jamendo ·{" "}
             {result.jamEnabled ? result.jamendo.length : "нет Client ID"}
           </p>

@@ -122,21 +122,26 @@ export function attach(
   manual: boolean,
   controls: (toggle: (() => void) | null) => void,
   playing: (state: boolean) => void,
+  duration: (ms: number) => void,
 ) {
   let alive = true,
     failed = false,
     cleanup = () => {},
     timer: number | undefined;
   const isSpotify = item.embed.startsWith("spotify:");
+  const isDeezer = item.embed.startsWith("deezer:");
   function frame() {
     const iframe = document.createElement("iframe");
     iframe.title = item.label;
     iframe.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
-    iframe.src = isSpotify
-      ? "https://open.spotify.com/embed/track/" +
-        encodeURIComponent(item.embed.slice(8))
-      : "https://w.soundcloud.com/player/?auto_play=false&url=" +
-        encodeURIComponent(item.embed);
+    iframe.src = isDeezer
+      ? "https://widget.deezer.com/widget/dark/track/" +
+        encodeURIComponent(item.embed.slice(7))
+      : isSpotify
+        ? "https://open.spotify.com/embed/track/" +
+          encodeURIComponent(item.embed.slice(8))
+        : "https://w.soundcloud.com/player/?auto_play=false&url=" +
+          encodeURIComponent(item.embed);
     host.replaceChildren(iframe);
     return iframe;
   }
@@ -150,7 +155,7 @@ export function attach(
     frame();
   }
   async function connect() {
-    if (manual) {
+    if (manual || isDeezer) {
       frame();
       return;
     }
@@ -188,6 +193,12 @@ export function attach(
           });
           c.addListener("playback_update", (e) => {
             if (!current() || !e.data) return;
+            if (
+              (!e.data.playingURI || e.data.playingURI === uri) &&
+              Number.isFinite(e.data.duration) &&
+              e.data.duration > 0
+            )
+              duration(e.data.duration);
             playing(!e.data.isPaused);
             if (end(e.data)) finish();
           });

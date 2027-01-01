@@ -57,7 +57,8 @@ export function rank(song: Recording, links: Link[]): Option[] {
     options.push({
       provider: "deezer",
       label: "Deezer",
-      reason: "Сайт · совпали ISRC и длительность",
+      reason: "Виджет · возможен фрагмент",
+      embed: "deezer:" + song.deezer_id,
       page: "https://www.deezer.com/track/" + song.deezer_id,
     });
   return options;

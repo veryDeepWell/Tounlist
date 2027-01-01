@@ -133,26 +133,31 @@ export default function Personal({
       .map((t) => t.id),
   );
   const found = matches.filter((t) => likely(scan.reports.get(t.id)));
+  const directHits = matches.filter(
+    (t) => scan.reports.get(t.id)?.openTracks?.length,
+  );
   const failed = matches.filter((t) => scan.reports.get(t.id)?.errors.length);
   const pendingScan = matches.filter((t) => !scan.reports.has(t.id));
   const rows =
-    filter === "found"
-      ? found
-      : filter === "failed"
-        ? failed
-        : filter === "new"
-          ? pendingScan
-          : filter === "deezer"
-            ? matches.filter((t) => t.deezer_id)
-            : filter === "missing"
-              ? matches.filter((t) => !ready.has(t.id))
-              : filter === "external"
-                ? matches.filter((t) => external.has(t.id))
-                : filter === "ready"
-                  ? playable
-                  : filter === "candidates"
-                    ? candidates
-                    : matches;
+    filter === "openTracks"
+      ? directHits
+      : filter === "found"
+        ? found
+        : filter === "failed"
+          ? failed
+          : filter === "new"
+            ? pendingScan
+            : filter === "deezer"
+              ? matches.filter((t) => t.deezer_id)
+              : filter === "missing"
+                ? matches.filter((t) => !ready.has(t.id))
+                : filter === "external"
+                  ? matches.filter((t) => external.has(t.id))
+                  : filter === "ready"
+                    ? playable
+                    : filter === "candidates"
+                      ? candidates
+                      : matches;
   function queued(t: Recording) {
     const link = ready.get(t.id)!;
     const track = fromLink(t, link);
@@ -369,6 +374,9 @@ export default function Personal({
           >
             <option value="">Все записи · {matches.length}</option>
             <option value="found">Совпадения Audius · {found.length}</option>
+            <option value="openTracks">
+              Прямые варианты · {directHits.length}
+            </option>
             <option value="failed">Ошибки поиска · {failed.length}</option>
             <option value="new">Не проверены · {pendingScan.length}</option>
             <option value="deezer">
@@ -721,9 +729,10 @@ function Sources({
         Найти источники
       </button>
       <p>
-        Поиск по названию и исполнителю в Audius, Internet Archive и Jamendo при
-        наличии Client ID. Подтверждайте только разрешённые записи. «Проверить
-        звук» заменяет очередь одной записью без сохранения.
+        Поиск по названию и исполнителю в Audius, Wikimedia Commons, Internet
+        Archive и Jamendo при наличии Client ID. Подтверждайте только
+        разрешённые записи. «Проверить звук» заменяет очередь одной записью без
+        сохранения.
       </p>
       {checked && related && (
         <p>Проверено {new Date(checked).toLocaleString("ru-RU")}</p>
@@ -732,6 +741,70 @@ function Sources({
         <>
           {related.errors.length > 0 && (
             <p role="alert">Нет ответа от {related.errors.join(", ")}</p>
+          )}
+          {!!related.openTracks?.length && (
+            <>
+              <h3>Прямые варианты · {related.openTracks.length}</h3>
+              <p>
+                Проверьте версию и права на странице источника. Лицензию
+                указывает каталог. Формат может не поддерживаться браузером.
+              </p>
+              {related.openTracks.map((t) => {
+                const link: Link = {
+                  track_id: song.id,
+                  provider: "direct",
+                  external_id: t.url,
+                };
+                const current = links.find((l) => l.provider === "direct");
+                return (
+                  <div key={t.url} className="result">
+                    <b>{t.title}</b>
+                    <p>
+                      <a href={t.page} target="_blank" rel="noreferrer">
+                        {t.source} ↗
+                      </a>{" "}
+                      · {t.license} · {t.url.split(".").pop()?.toUpperCase()}
+                    </p>
+                    <div className="load">
+                      <button
+                        disabled={busy}
+                        className="add"
+                        onClick={() =>
+                          play({
+                            ...fromLink(song, link),
+                            title: t.title,
+                            artist: t.source,
+                          })
+                        }
+                      >
+                        Проверить звук
+                      </button>
+                      <button
+                        disabled={busy || current?.external_id === t.url}
+                        className="add"
+                        onClick={() => {
+                          if (
+                            confirm(
+                              (current
+                                ? "Заменить текущую прямую ссылку? "
+                                : "") +
+                                "Версия и права на воспроизведение проверены?",
+                            )
+                          )
+                            store(link);
+                        }}
+                      >
+                        {current?.external_id === t.url
+                          ? "Привязано"
+                          : current
+                            ? "Заменить прямую ссылку"
+                            : "Привязать поток"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </>
           )}
           {related.archive.length > 0 && (
             <>

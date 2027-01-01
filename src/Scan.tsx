@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Radar, ChevronDown } from "lucide-react";
+import { validOpen } from "./openCatalog";
 import { discover, type Discovery } from "./discovery";
 import type { Recording } from "./remote";
 
@@ -12,11 +13,13 @@ export function likely(data?: Discovery) {
 export function scanLabel(data: Report) {
   const label = likely(data)
     ? "Совпадение Audius"
-    : data.archive.length || data.jamendo.length || data.audius.length
-      ? "Есть результаты"
-      : data.errors.length
-        ? ""
-        : "Совпадений нет";
+    : data.openTracks?.length
+      ? "Прямые варианты"
+      : data.archive.length || data.jamendo.length || data.audius.length
+        ? "Есть результаты"
+        : data.errors.length
+          ? ""
+          : "Совпадений нет";
   return [label, data.errors.length ? "Сбой поиска" : ""]
     .filter(Boolean)
     .join(" · ");
@@ -32,6 +35,7 @@ function restore(key: string, tracks: Recording[]) {
         const r: Report = JSON.parse(raw);
         if (
           Number.isFinite(r.at) &&
+          (!r.openTracks || r.openTracks.every(validOpen)) &&
           Array.isArray(r.errors) &&
           r.errors.every((e) => typeof e === "string") &&
           r.audius.every(
@@ -127,7 +131,7 @@ export function useScan(owner: string, tracks?: Recording[]) {
           const data = await discover(current, controller.signal);
           if (!active) return;
           failures.current =
-            data.errors.length >= (data.jamEnabled ? 4 : 3)
+            data.errors.length >= (data.jamEnabled ? 5 : 4)
               ? failures.current + 1
               : 0;
           if (data.limited || failures.current >= 3) {
@@ -223,8 +227,8 @@ export default function Scan({
       {expanded && (
         <div className="scanBody">
           <p>
-            Audius и Internet Archive получат название и исполнителя. Jamendo
-            получит название при наличии Client ID.
+            Audius, Wikimedia Commons и Internet Archive получат название и
+            исполнителя. Jamendo получит название при наличии Client ID.
           </p>
           <p>
             Держите страницу открытой. Прогресс и результаты сохраняются в этом
@@ -285,6 +289,9 @@ export default function Scan({
                 <br />
                 Вероятные совпадения Audius ·{" "}
                 {ids.filter((id) => likely(reports.get(id))).length}
+                <br />
+                Прямые варианты ·{" "}
+                {ids.filter((id) => reports.get(id)?.openTracks?.length).length}
                 <br />
                 Ошибки поиска · {retry.length}
               </p>

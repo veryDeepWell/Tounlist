@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Artwork from "./Artwork";
 import { attach, type Session } from "./embed";
+import { clock } from "./player";
 
 export default function ServiceDeck({
   session,
@@ -24,7 +25,18 @@ export default function ServiceDeck({
 }) {
   const { items, index, compact } = session;
   const item = items[index];
-  const [manual, setManual] = useState(false);
+  const deezer = item.embed.startsWith("deezer:");
+  const spotify = item.embed.startsWith("spotify:");
+  const [plain, setPlain] = useState(() => {
+    try {
+      return localStorage.getItem("tonlist:plainSpotify") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [plainSC, setPlainSC] = useState(false);
+  const manual = spotify ? plain : plainSC;
+  const [reported, report] = useState(0);
   const [auto, setAuto] = useState(true);
   const [toggle, setToggle] = useState<(() => void) | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -40,6 +52,7 @@ export default function ServiceDeck({
     let finished = false;
     setToggle(null);
     setPlaying(false);
+    report(0);
     return attach(
       host.current!,
       item,
@@ -52,6 +65,7 @@ export default function ServiceDeck({
       manual,
       (action) => setToggle(() => action),
       setPlaying,
+      report,
     );
   }, [item.embed, item.duration, manual]);
   useEffect(() => {
@@ -131,21 +145,62 @@ export default function ServiceDeck({
         </button>
       </div>
       <div className="serviceSettings">
-        <p>Если звук не начался, нажмите ▶ в плеере {item.label}.</p>
-        <div className="row">
-          <label>
-            <input
-              disabled={!toggle}
-              type="checkbox"
-              checked={auto && !!toggle}
-              onChange={(e) => setAuto(e.target.checked)}
-            />{" "}
-            Автопереход
-          </label>
-          <button className="add" onClick={() => setManual(!manual)}>
-            {manual ? "Вернуть управление" : "Обычный виджет"}
-          </button>
-        </div>
+        {deezer ? (
+          <p>
+            Нажмите ▶ в Deezer. Возможен фрагмент.{" "}
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href={
+                "https://www.deezer.com/track/" +
+                encodeURIComponent(item.embed.slice(7))
+              }
+            >
+              Открыть сайт ↗
+            </a>
+          </p>
+        ) : (
+          <>
+            {spotify && reported > 0 && (
+              <p role="status">
+                {item.duration > reported + 5000 ? "Возможен фрагмент · " : ""}
+                Spotify · {clock(reported / 1000)}
+                {item.duration > 0
+                  ? " · В медиатеке " + clock(item.duration / 1000)
+                  : ""}
+              </p>
+            )}
+            <p>Если звук не начался, нажмите ▶ в плеере {item.label}.</p>
+            <div className="row">
+              <label>
+                <input
+                  disabled={!toggle}
+                  type="checkbox"
+                  checked={auto && !!toggle}
+                  onChange={(e) => setAuto(e.target.checked)}
+                />{" "}
+                Автопереход
+              </label>
+              <button
+                className="add"
+                onClick={() => {
+                  if (!spotify) return setPlainSC(!manual);
+                  setPlain(!manual);
+                  try {
+                    localStorage.setItem(
+                      "tonlist:plainSpotify",
+                      manual ? "0" : "1",
+                    );
+                  } catch {
+                    /* session only */
+                  }
+                }}
+              >
+                {manual ? "Вернуть управление" : "Обычный виджет"}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

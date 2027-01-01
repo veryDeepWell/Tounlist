@@ -1,5 +1,12 @@
 import { searchAudius, type Lookup, type Candidate } from "./audius";
 import { lookup, type Hit } from "./providers";
+import {
+  commons,
+  archiveLicense,
+  archiveTracks,
+  getJSON as json,
+  type OpenTrack,
+} from "./openCatalog";
 
 export function spotifyID(raw: string) {
   const url = new URL(raw.trim());
@@ -21,15 +28,6 @@ export function durationMs(input: string) {
   if (!m || !(+m[1] || +m[2])) throw Error();
   return (+m[1] * 60 + +m[2]) * 1000;
 }
-async function json(url: URL, signal: AbortSignal) {
-  const r = await fetch(url, {
-    signal,
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  });
-  if (!r.ok) throw Error("HTTP " + r.status);
-  return r.json();
-}
 export async function spotifyInfo(id: string, signal: AbortSignal) {
   const u = new URL("https://open.spotify.com/oembed");
   u.searchParams.set("url", "https://open.spotify.com/track/" + id);
@@ -43,7 +41,7 @@ export async function spotifyInfo(id: string, signal: AbortSignal) {
       : null;
   return { title: data.title as string, cover };
 }
-type Page = { title: string; href: string };
+type Page = { title: string; href: string; publicId?: string };
 async function archivePages(s: Lookup, signal: AbortSignal): Promise<Page[]> {
   const clean = (v: string) =>
     v
@@ -64,7 +62,7 @@ async function archivePages(s: Lookup, signal: AbortSignal): Promise<Page[]> {
       artist +
       '")',
   );
-  for (const field of ["title", "identifier"])
+  for (const field of ["title", "identifier", "licenseurl"])
     url.searchParams.append("fl[]", field);
   url.searchParams.set("rows", "5");
   url.searchParams.set("output", "json");
@@ -73,12 +71,14 @@ async function archivePages(s: Lookup, signal: AbortSignal): Promise<Page[]> {
     .filter((r: { identifier: string }) =>
       /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(r.identifier),
     )
-    .map((r: { title: string; identifier: string }) => ({
+    .map((r: { title: string; identifier: string; licenseurl?: string }) => ({
+      publicId: archiveLicense(r.licenseurl) ? r.identifier : undefined,
       title: String(r.title),
       href: "https://archive.org/details/" + r.identifier,
     }));
 }
 export type Discovery = {
+  openTracks?: OpenTrack[];
   audius: Candidate[];
   archive: Page[];
   jamendo: Hit[];
@@ -96,13 +96,37 @@ export async function discover(
     searchAudius(s, signal, true),
     archivePages(s, signal),
     client ? lookup(s.title, client, signal) : Promise.resolve([]),
+    commons(s, signal),
   ]);
-  const [one, two, archive, jam] = results;
+  const [one, two, archive, jam, wiki] = results;
   const errors = results.flatMap((r, i) =>
     r.status === "rejected"
-      ? [["Audius", "Audius по названию", "Internet Archive", "Jamendo"][i]]
+      ? [
+          [
+            "Audius",
+            "Audius по названию",
+            "Internet Archive",
+            "Jamendo",
+            "Wikimedia Commons",
+          ][i],
+        ]
       : [],
   );
+  const openTracks = wiki.status === "fulfilled" ? wiki.value : [];
+  let limited = results.some(
+    (r) => r.status === "rejected" && r.reason?.message === "HTTP 429",
+  );
+  if (archive.status === "fulfilled")
+    for (const page of archive.value) {
+      if (!page.publicId || limited) continue;
+      try {
+        openTracks.push(...(await archiveTracks(page.publicId, signal)));
+      } catch (e) {
+        limited = e instanceof Error && e.message === "HTTP 429";
+        errors.push("Файлы Internet Archive");
+        break;
+      }
+    }
   const merged = [
     ...new Map(
       [
@@ -113,12 +137,11 @@ export async function discover(
   ].sort((a, b) => b.score - a.score);
   return {
     audius: merged.slice(0, 12),
+    openTracks,
     archive: archive.status === "fulfilled" ? archive.value : [],
     jamendo: jam.status === "fulfilled" ? jam.value : [],
     errors,
     jamEnabled: !!client,
-    limited: results.some(
-      (r) => r.status === "rejected" && r.reason?.message === "HTTP 429",
-    ),
+    limited,
   };
 }

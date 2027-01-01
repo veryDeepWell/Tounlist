@@ -62,6 +62,41 @@ try {
         token_type: "bearer",
       });
     if (url.pathname === "/auth/v1/logout") return reply({});
+    if (url.hostname === "widget.deezer.com")
+      return r.fulfill({ contentType: "text/html", body: "test embed" });
+    if (url.hostname === "commons.wikimedia.org") {
+      if (url.pathname === "/w/rest.php/v1/search/page")
+        return reply({ pages: [{ id: 123, key: "File:Song.ogg" }] });
+      return reply({
+        query: {
+          pages: [
+            {
+              pageid: 123,
+              title: "File:Song.ogg",
+              imageinfo: [
+                {
+                  mime: "audio/ogg",
+                  url: "https://upload.wikimedia.org/wikipedia/commons/a/a2/Song.ogg?utm_source=demo",
+                  extmetadata: {
+                    License: { value: "cc0" },
+                    LicenseShortName: { value: "CC0" },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      });
+    }
+    if (url.pathname === "/metadata/demo")
+      return reply({
+        metadata: {
+          identifier: "demo",
+          mediatype: "audio",
+          licenseurl: "https://creativecommons.org/publicdomain/zero/1.0/",
+        },
+        files: [{ name: "Demo.mp3" }, { name: "private.mp3", private: true }],
+      });
     if (url.pathname === "/oembed") {
       expect(url.searchParams.get("url")).toBe(
         "https://open.spotify.com/track/" + "c".repeat(22),
@@ -76,7 +111,15 @@ try {
           headers: { "Access-Control-Allow-Origin": origin },
         });
       return reply({
-        response: { docs: [{ identifier: "demo", title: "Archive result" }] },
+        response: {
+          docs: [
+            {
+              identifier: "demo",
+              title: "Archive result",
+              licenseurl: "https://creativecommons.org/publicdomain/zero/1.0/",
+            },
+          ],
+        },
       });
     }
     if (url.pathname === "/v1/tracks/search")
@@ -131,6 +174,7 @@ try {
         let paused=true
         callback({addListener:(key,fn)=>listeners[key]=fn,play(){element.dataset.started="yes";paused=false;listeners.playback_started()},togglePlay(){paused=!paused;listeners.playback_update({data:{isPaused:paused,playingURI:uri,position:500,duration:98000}})},destroy(){element.remove()}})
         window.testFinish=()=>[300,98000,98000].forEach(position=>listeners.playback_update({data:{position,playingURI:uri,duration:98000,isPaused:position===98000}}))
+        window.testPreview=()=>listeners.playback_update({data:{position:200,duration:30000,playingURI:uri,isPaused:false}})
         listeners.ready()
       }})
     `,
@@ -230,6 +274,10 @@ try {
     page.getByText("Онлайн-очередь", { exact: false }),
   ).toBeVisible();
   await button("Развернуть").click();
+  await page.evaluate(() => window.testPreview());
+  await expect(
+    page.getByText(/Возможен фрагмент · Spotify · 0:30/),
+  ).toBeVisible();
   await page.evaluate(() => window.testFinish());
   await expect(page.locator(".serviceTitle h2")).toHaveText("Next title");
   await button("Предыдущий онлайн-трек").click();
@@ -258,6 +306,12 @@ try {
   await button("К источникам").click();
   await page.locator(".choice").filter({ hasText: "Deezer" }).click();
   await expect(page.getByText("Ваш выбор · Deezer")).toBeVisible();
+  await button("Открыть Deezer").click();
+  await expect(page.locator('iframe[title="Deezer"]')).toHaveAttribute(
+    "src",
+    "https://widget.deezer.com/widget/dark/track/123",
+  );
+  await button("К источникам").click();
   await button("Авто").click();
   await expect(page.getByText("Автовыбор · Spotify")).toBeVisible();
   for (const address of ["https://soundcloud.com/test/track", "123"]) {
@@ -322,6 +376,9 @@ try {
   await expect(page.getByText(/вероятных открытых совпадений 1/)).toBeVisible();
   await button("Сохранить трек").click();
   await expect(page.locator(".albumHead h2")).toHaveText("New song");
+  await expect(page.getByText("Song.ogg", { exact: true })).toBeVisible();
+  await expect(page.getByText("Demo.mp3", { exact: true })).toBeVisible();
+  await expect(button("Привязать поток")).toHaveCount(2);
   await expect(page.getByText(/Archive result/)).toBeVisible();
   await button("К списку").click();
   await expect(button("Слушать New song")).toBeVisible();
@@ -362,6 +419,8 @@ try {
   archiveStatus = 200;
   await button("Повторить ошибки · 2").click();
   await expect(page.locator(".scanToggle")).toContainText("Готово · 2/2");
+  await page.getByLabel("Источник", { exact: true }).selectOption("openTracks");
+  await expect(page.locator(".personal .song")).toHaveCount(3);
   await page.getByLabel("Источник", { exact: true }).selectOption("found");
   await expect(page.locator(".personal .song")).toHaveCount(1);
   await page.getByText("New song", { exact: true }).click();
