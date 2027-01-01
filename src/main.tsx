@@ -168,17 +168,18 @@ function App() {
     }).data.subscription;
     return () => sub?.unsubscribe();
   }, []);
-  function start(items: Track[], i: number) {
+  function start(items: Track[], i: number, keepPersonal = false) {
     if (!items[i]) return;
     for (const old of queue)
       if (old.url.startsWith("blob:")) URL.revokeObjectURL(old.url);
     privateQueue.current = !!items[i].personal;
     setQueue(items);
-    setPersonal(false);
+    setPersonal(keepPersonal);
     setLibrary(false);
     setAdding(false);
     play(i, items);
-    if (matchMedia("(max-width:740px)").matches) window.scrollTo(0, 0);
+    if (!keepPersonal && matchMedia("(max-width:740px)").matches)
+      window.scrollTo(0, 0);
   }
   function cancelSeek() {
     drag.current = false;
@@ -701,6 +702,13 @@ function App() {
                   open={open}
                   key={owner}
                   owner={owner}
+                  previewTrack={(track) => {
+                    start([track], 0, true);
+                    const token = serial.current;
+                    return () => {
+                      if (serial.current === token) audio.current?.pause();
+                    };
+                  }}
                   start={start}
                 />
               </Suspense>

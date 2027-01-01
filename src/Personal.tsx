@@ -13,6 +13,7 @@ import {
 import { inspectCandidate, type Candidate } from "./audius";
 import { discover, type Discovery } from "./discovery";
 import AddTrack from "./AddTrack";
+import Review, { reviewQueue } from "./Review";
 import Scan, { useScan, likely, scanLabel } from "./Scan";
 
 import type { Session } from "./embed";
@@ -23,6 +24,7 @@ import External from "./External";
 type Start = (queue: Track[], position: number) => void;
 export default function Personal({
   owner,
+  previewTrack,
   request,
   handled,
   widget,
@@ -30,6 +32,7 @@ export default function Personal({
   start,
 }: {
   owner: string;
+  previewTrack: (track: Track) => () => void;
   request?: string;
   handled: () => void;
   widget: string;
@@ -38,6 +41,7 @@ export default function Personal({
 }) {
   const [library, setLibrary] = useState<Collection>();
   const scan = useScan(owner, library?.tracks);
+  const [review, setReview] = useState<ReturnType<typeof reviewQueue>>();
   const [adding, setAdding] = useState(false);
   const [recent, setRecent] = useState<{ id: string; data: Discovery }>();
   const pending = useRef<string>("");
@@ -72,6 +76,7 @@ export default function Personal({
   }, [owner, revision]);
   useEffect(() => {
     if (request && library) {
+      setReview(undefined);
       setAdding(false);
       if (request === "list" && !selected) {
         handled();
@@ -195,6 +200,34 @@ export default function Personal({
     } else if (source.page)
       window.open(source.page, "_blank", "noopener,noreferrer");
   }
+  async function saveLink(link: Link, action: "add" | "replace" | "remove") {
+    await changeLink(owner, link, action);
+    setLibrary(
+      (data) =>
+        data && {
+          ...data,
+          sources: [
+            ...data.sources.filter(
+              (l) =>
+                l.track_id !== link.track_id || l.provider !== link.provider,
+            ),
+            ...(action === "remove" ? [] : [link]),
+          ],
+        },
+    );
+  }
+  if (review)
+    return (
+      <Review
+        items={review}
+        preview={previewTrack}
+        save={(link) => saveLink(link, "add")}
+        back={() => {
+          setReview(undefined);
+          requestAnimationFrame(() => window.scrollTo(0, scroll.current));
+        }}
+      />
+    );
   if (adding)
     return (
       <AddTrack
@@ -262,25 +295,10 @@ export default function Personal({
         }}
         links={library.sources.filter((l) => l.track_id === selected.id)}
         play={(track) => start([track], 0)}
-        save={async (link, action) => {
-          await changeLink(owner, link, action);
-          setLibrary(
-            (data) =>
-              data && {
-                ...data,
-                sources: [
-                  ...data.sources.filter(
-                    (l) =>
-                      l.track_id !== link.track_id ||
-                      l.provider !== link.provider,
-                  ),
-                  ...(action === "remove" ? [] : [link]),
-                ],
-              },
-          );
-        }}
+        save={saveLink}
       />
     );
+  const batch = reviewQueue(scope, library.sources, scan.reports);
   return (
     <section className="library personal">
       <div className="row">
@@ -322,6 +340,19 @@ export default function Personal({
             ?.name.replace(/^Liked_Songs$/, "Избранное") ?? "Вся медиатека"
         }
       />
+      {batch.length > 0 && (
+        <button
+          className="reviewStart"
+          onClick={() => {
+            scroll.current = window.scrollY;
+            setReview(batch);
+            window.scrollTo(0, 0);
+          }}
+        >
+          Проверить совпадения Audius · {batch.length}
+          <ChevronRight size={17} />
+        </button>
+      )}
       <input
         type="search"
         aria-label="Поиск в моих треках"

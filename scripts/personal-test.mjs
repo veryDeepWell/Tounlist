@@ -43,6 +43,7 @@ try {
     track_sources: [],
   };
   const errors = [];
+  let rejectFirst = true;
   let archiveStatus = 200,
     searches = 0;
   page.on("pageerror", (err) => errors.push(err.message));
@@ -149,6 +150,21 @@ try {
       url.hostname === "w.soundcloud.com"
     )
       return r.fulfill({ contentType: "text/html", body: "test embed" });
+    if (url.pathname === "/v1/tracks/fresh/stream")
+      return r.fulfill({ status: 404 });
+    if (url.pathname === "/v1/tracks/fresh")
+      return reply({
+        data: {
+          id: "fresh",
+          title: "New song",
+          user: { name: "Artist" },
+          duration: 92,
+          is_available: true,
+          is_streamable: true,
+          is_stream_gated: false,
+          access: { stream: true },
+        },
+      });
     if (url.pathname === "/v1/tracks/testId")
       return reply({
         data: {
@@ -173,11 +189,19 @@ try {
         expect(link.owner_id).toBe(user.id);
         expect(link.external_id).toBe(
           {
-            audius: "testId",
+            audius: link.track_id === "fresh" ? "fresh" : "testId",
             soundcloud: "https://soundcloud.com/test/track",
             jamendo: "123",
           }[link.provider],
         );
+        if (link.track_id === "fresh" && rejectFirst) {
+          rejectFirst = false;
+          return r.fulfill({
+            status: 403,
+            json: { message: "test" },
+            headers: { "Access-Control-Allow-Origin": origin },
+          });
+        }
         responses.track_sources.push(link);
         return reply({ track_id: "song" });
       }
@@ -318,6 +342,7 @@ try {
   await expect(page.locator(".scan progress")).toHaveAttribute("value", "1");
   await button("Приостановить").click();
   const before = searches;
+  responses.tracks[1].audius_candidate = "testId";
   await button("Мой аккаунт").click();
   await button("Выйти").click();
   await page.reload();
@@ -353,6 +378,33 @@ try {
   ).toBeLessThanOrEqual(375);
   if (process.env.SCAN_SCREENSHOT)
     await page.locator(".personal").screenshot({ path: "private/shot.png" });
+  await expect(button("Проверить совпадения Audius · 1")).toBeVisible();
+  await button("Все").click();
+  await button("Проверить совпадения Audius · 2").click();
+  await expect(page.locator(".review .albumHead h2")).toHaveText("New song");
+  await expect(button("Привязать и дальше")).toBeEnabled();
+  if (process.env.SCAN_SCREENSHOT)
+    await page.screenshot({ path: "private/review.png" });
+  await button("Проверить звук").click();
+  await expect(page.locator(".review")).toBeVisible();
+  await button("Привязать и дальше").click();
+  await expect(page.getByText(/Не удалось сохранить привязку/)).toBeVisible();
+  await button("Привязать и дальше").click();
+  await expect(page.locator(".review .albumHead h2")).toHaveText("Next title");
+  await expect(
+    page.getByText("Совпадение не подтверждено", { exact: false }),
+  ).toBeVisible();
+  await expect(button("Привязать и дальше")).toHaveCount(0);
+  await button("Пропустить").click();
+  await expect(page.getByText(/Привязано 1 · Пропущено 1/)).toBeVisible();
+  await button("К списку").click();
+  await expect(button("Проверить совпадения Audius · 1")).toBeVisible();
+  expect(
+    responses.track_sources.filter((l) => l.track_id === "fresh"),
+  ).toHaveLength(1);
+  expect(responses.track_sources.some((l) => l.track_id === "next")).toBe(
+    false,
+  );
   await button("Мой аккаунт").click();
   await button("Выйти").click();
   await expect(button("Аккаунт")).toBeVisible();

@@ -1,6 +1,30 @@
 * {
   box-sizing: border-box;
 }
+.reviewStart {
+  width: 100%;
+  justify-content: space-between;
+  color: var(--accent);
+  margin-bottom: 10px;
+  background: #202422;
+}
+.review {
+  max-width: 620px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.review progress {
+  width: 100%;
+  height: 6px;
+  margin-top: 16px;
+}
+.review .picker button {
+  margin: 8px 0;
+}
+.review .picker .action {
+  width: 100%;
+  justify-content: center;
+}
 .scan {
   margin: 10px 0;
   background: #19221f;
