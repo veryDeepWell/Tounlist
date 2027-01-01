@@ -62,6 +62,31 @@ try {
         token_type: "bearer",
       });
     if (url.pathname === "/auth/v1/logout") return reply({});
+    if (url.hostname === "www.youtube.com" || url.pathname === "/embed/demo")
+      return r.fulfill({ contentType: "text/html", body: "test embed" });
+    if (url.hostname === "vocadb.net")
+      return reply({
+        items: [
+          {
+            id: 12,
+            name: "Demo",
+            pvs: [
+              { service: "Youtube", pvType: "Original", pvId: "Test0000001" },
+            ],
+          },
+        ],
+      });
+    if (url.hostname === "api.openverse.org")
+      return reply({
+        results: [
+          {
+            title: "Piano",
+            license: "cc0",
+            url: "https://cdn.freesound.org/previews/test.mp3",
+            foreign_landing_url: "https://freesound.org/people/demo/",
+          },
+        ],
+      });
     if (url.hostname === "widget.deezer.com")
       return r.fulfill({ contentType: "text/html", body: "test embed" });
     if (url.hostname === "commons.wikimedia.org") {
@@ -125,6 +150,12 @@ try {
     if (url.pathname === "/v1/tracks/search")
       return reply({
         data: [
+          ...Array.from({ length: 11 }, (_, i) => ({
+            id: "other" + i,
+            title: "Alternate " + i,
+            user: { name: "Other" },
+            duration: 130,
+          })),
           {
             id: "fresh",
             title: "New song",
@@ -295,7 +326,11 @@ try {
     .locator(".song")
     .getByText("Test title", { exact: true })
     .click({ timeout: 8000 });
+  const group = async (name) =>
+    page.locator(".sourceGroup summary").filter({ hasText: name }).click();
+  await group("VocaDB");
   await expect(button("Искать в Jamendo")).toBeDisabled();
+  await group("Audius");
   await expect(button("Привязать Audius")).toBeEnabled();
   await expect(page.locator(".albumHead img")).toHaveAttribute(
     "src",
@@ -304,6 +339,7 @@ try {
   await button("Открыть Spotify").click();
   await expect(page.locator('iframe[title="Spotify"]')).toBeVisible();
   await button("К источникам").click();
+  await page.locator(".sourcePicker summary").click();
   await page.locator(".choice").filter({ hasText: "Deezer" }).click();
   await expect(page.getByText("Ваш выбор · Deezer")).toBeVisible();
   await button("Открыть Deezer").click();
@@ -314,6 +350,7 @@ try {
   await button("К источникам").click();
   await button("Авто").click();
   await expect(page.getByText("Автовыбор · Spotify")).toBeVisible();
+  await group("Привязки и настройки");
   for (const address of ["https://soundcloud.com/test/track", "123"]) {
     await page.getByLabel("Ссылка SoundCloud или ID Jamendo").fill(address);
     await button("Сохранить привязку").click();
@@ -332,6 +369,7 @@ try {
   await button("Закрыть онлайн-плеер").click();
   await page.getByLabel("Источник", { exact: true }).selectOption("external");
   await page.getByText("Test title", { exact: true }).click();
+  await group("Audius");
   await button("Привязать Audius").click({ timeout: 8000 });
   await expect(page.getByText("Источник сохранён в медиатеке")).toBeVisible();
   await button("К списку").click();
@@ -376,10 +414,47 @@ try {
   await expect(page.getByText(/вероятных открытых совпадений 1/)).toBeVisible();
   await button("Сохранить трек").click();
   await expect(page.locator(".albumHead h2")).toHaveText("New song");
+  await expect(page.getByText("Song.ogg", { exact: true })).toBeHidden();
+  if (process.env.SCAN_SCREENSHOT)
+    await page.screenshot({ path: "private/menu.png" });
+  await group("Audius");
+  const visibleHits = page.locator(".sourceGroup[open] .result");
+  await expect(visibleHits).toHaveCount(3);
+  await button("Показать ещё · 9").click();
+  await expect(visibleHits).toHaveCount(6);
+  await group("Прямые варианты");
+  await expect(page.getByText("Alternate 0", { exact: true })).toBeHidden();
   await expect(page.getByText("Song.ogg", { exact: true })).toBeVisible();
   await expect(page.getByText("Demo.mp3", { exact: true })).toBeVisible();
   await expect(button("Привязать поток")).toHaveCount(2);
+  await group("Internet Archive");
   await expect(page.getByText(/Archive result/)).toBeVisible();
+  await button("Открыть в Archive").click();
+  await expect(
+    page.locator('iframe[title="Internet Archive"]'),
+  ).toHaveAttribute("src", "https://archive.org/embed/demo");
+  await button("К источникам").click();
+  await group("YouTube Music");
+  await page
+    .getByLabel("Ссылка YouTube или YouTube Music")
+    .fill("https://music.youtube.com/watch?v=Test0000002&list=foo");
+  await button("Открыть в плеере").click();
+  await expect(page.locator('iframe[title="YouTube"]')).toHaveAttribute(
+    "src",
+    "https://www.youtube.com/embed/Test0000002",
+  );
+  await button("К источникам").click();
+  await group("VocaDB");
+  await button("Искать в VocaDB").click();
+  await button("Смотреть на YouTube").click();
+  await expect(page.locator('iframe[title="YouTube"]')).toHaveAttribute(
+    "src",
+    "https://www.youtube.com/embed/Test0000001",
+  );
+  await button("К источникам").click();
+  await group("Openverse");
+  await button("Искать в Openverse").click();
+  await expect(page.getByText(/· Превью/)).toBeVisible();
   await button("К списку").click();
   await expect(button("Слушать New song")).toBeVisible();
   await button("＋ Добавить трек").click();
@@ -424,6 +499,7 @@ try {
   await page.getByLabel("Источник", { exact: true }).selectOption("found");
   await expect(page.locator(".personal .song")).toHaveCount(1);
   await page.getByText("New song", { exact: true }).click();
+  await group("Internet Archive");
   await expect(
     page.getByText("Archive result", { exact: false }),
   ).toBeVisible();

@@ -1,3 +1,7 @@
+import { Menu, ChevronDown } from "lucide-react";
+import { MoreSources, Group } from "./CatalogGroups";
+import { extraPlayer } from "./moreSources";
+import type { OpenTrack } from "./openCatalog";
 import { useEffect, useState, useRef } from "react";
 import { ChevronRight, Play, ArrowLeft, Search, Link2 } from "lucide-react";
 import { clock, type Track } from "./player";
@@ -20,7 +24,7 @@ import type { Session } from "./embed";
 import Artwork from "./Artwork";
 import { rank, chosen } from "./ranking";
 import { prefer } from "./remote";
-import External from "./External";
+import External, { CatalogSearch } from "./External";
 type Start = (queue: Track[], position: number) => void;
 export default function Personal({
   owner,
@@ -254,9 +258,24 @@ export default function Personal({
     return (
       <Sources
         key={selected.id}
-        widget={widget}
         open={(url) => {
-          if (url) launch(selected);
+          const extra = extraPlayer(url);
+          if (extra)
+            open({
+              index: 0,
+              compact: false,
+              items: [
+                {
+                  id: selected.id,
+                  title: selected.title,
+                  artist: selected.artists.join(", "),
+                  duration: selected.duration_ms ?? 0,
+                  label: extra.label,
+                  embed: url,
+                },
+              ],
+            });
+          else if (url) launch(selected);
           else if (options.get(selected.id)?.some((o) => o.embed === widget))
             open();
         }}
@@ -460,7 +479,6 @@ function Sources({
   move,
   previous,
   next,
-  widget,
   open,
   song,
   links,
@@ -477,7 +495,6 @@ function Sources({
   move: (offset: number) => void;
   previous: boolean;
   next: boolean;
-  widget: string;
   open: (url: string) => void;
   links: Link[];
   back: () => void;
@@ -505,7 +522,7 @@ function Sources({
       .then((result) => {
         if (active) {
           setResults([result, ...(initial?.audius ?? [])]);
-          setNotice("Проверьте версию и исполнителя перед привязкой.");
+          setNotice("");
         }
       })
       .catch(() => {
@@ -525,7 +542,60 @@ function Sources({
     setRelated(initial);
     setResults(initial?.audius);
   }, [initial]);
-  const query = encodeURIComponent(song.artists[0] + " " + song.title);
+  const [shown, show] = useState(3);
+  function renderTrack(t: OpenTrack) {
+    const link: Link = {
+      track_id: song.id,
+      provider: "direct",
+      external_id: t.url,
+    };
+    const current = links.find((l) => l.provider === "direct");
+    return (
+      <div key={t.url} className="result">
+        <b>{t.title}</b>
+        <p>
+          <a href={t.page} target="_blank" rel="noreferrer">
+            {t.source} ↗
+          </a>{" "}
+          · {t.license} · {t.url.split(".").pop()?.toUpperCase()}
+        </p>
+        <div className="load">
+          <button
+            disabled={busy}
+            className="add"
+            onClick={() =>
+              play({
+                ...fromLink(song, link),
+                title: t.title,
+                artist: t.source,
+              })
+            }
+          >
+            Проверить звук
+          </button>
+          <button
+            disabled={busy || current?.external_id === t.url}
+            className="add"
+            onClick={() => {
+              if (
+                confirm(
+                  (current ? "Заменить текущую прямую ссылку? " : "") +
+                    "Версия и права на воспроизведение проверены?",
+                )
+              )
+                store(link);
+            }}
+          >
+            {current?.external_id === t.url
+              ? "Привязано"
+              : current
+                ? "Заменить прямую ссылку"
+                : "Привязать поток"}
+          </button>
+        </div>
+      </div>
+    );
+  }
   async function pick(provider: Recording["preferred_source"]) {
     setBusy(true);
     open("");
@@ -595,42 +665,62 @@ function Sources({
           </p>
         </div>
       </div>
+
       {active && (
-        <section className="picker">
-          <div className="row">
-            <h3>Источники · {options.length}</h3>
-            <button
-              className="add"
-              aria-pressed={
-                !options.some((o) => o.provider === song.preferred_source)
-              }
-              disabled={busy}
-              onClick={() => pick(null)}
-            >
-              Авто
-            </button>
-          </div>
-          {options.map((o) => (
-            <button
-              key={o.provider}
-              disabled={busy}
-              className="choice"
-              aria-pressed={active === o}
-              onClick={() => pick(o.provider)}
-            >
+        <section className="picker sourcePicker">
+          <details>
+            <summary>
+              <Menu size={20} />
               <span>
-                <b>{o.label}</b>
-                <small>{o.reason}</small>
+                {song.preferred_source === active.provider
+                  ? "Ваш выбор"
+                  : "Автовыбор"}{" "}
+                · {active.label}
               </span>
-              {active === o ? "✓" : ""}
-            </button>
-          ))}
-          <p>
-            {song.preferred_source === active.provider
-              ? "Ваш выбор"
-              : "Автовыбор"}{" "}
-            · {active.label}
-          </p>
+              <ChevronDown size={18} />
+            </summary>
+            <div className="row">
+              <h3>Источники · {options.length}</h3>
+              <button
+                className="add"
+                aria-pressed={
+                  !options.some((o) => o.provider === song.preferred_source)
+                }
+                disabled={busy}
+                onClick={() => pick(null)}
+              >
+                Авто
+              </button>
+            </div>
+            {options.map((o) => (
+              <button
+                key={o.provider}
+                disabled={busy}
+                className="choice"
+                aria-pressed={active === o}
+                onClick={() => pick(o.provider)}
+              >
+                <span>
+                  <b>{o.label}</b>
+                  <small>{o.reason}</small>
+                </span>
+                {active === o ? "✓" : ""}
+              </button>
+            ))}
+
+            {song.spotify_id && (
+              <a
+                href={
+                  "https://open.spotify.com/track/" +
+                  encodeURIComponent(song.spotify_id)
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
+                Spotify ↗
+              </a>
+            )}
+          </details>
           {active.link ? (
             <button className="action" onClick={listen}>
               <Play size={17} fill="currentColor" />
@@ -651,300 +741,236 @@ function Sources({
               <Play size={17} fill="currentColor" /> Открыть {active.label} ↗
             </a>
           )}
-          <p>
-            Сначала выбирается источник для очереди, затем ваши привязки и
-            каталоги. Для встроенных плееров действует отдельная онлайн-очередь.
-            Доступ и длину записи определяет сервис.
-          </p>
         </section>
       )}
-      <div className="load">
-        {song.spotify_id && (
-          <a
-            href={
-              "https://open.spotify.com/track/" +
-              encodeURIComponent(song.spotify_id)
+      <div className="row searchSources">
+        <p role="status">{notice}</p>
+        <button
+          className="add"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setNotice("Ищем источники…");
+            show(3);
+            setRelated(undefined);
+            setResults(undefined);
+            try {
+              const data = await discover(song, AbortSignal.timeout(16000));
+              onSearch(data);
+              setRelated(data);
+              setResults(data.audius);
+              setNotice(
+                data.errors.length ||
+                  data.audius.length ||
+                  data.archive.length ||
+                  data.jamendo.length ||
+                  data.openTracks?.length
+                  ? ""
+                  : "Нет совпадений",
+              );
+            } catch {
+              setNotice("Поиск недоступен. Попробуйте позже.");
+            } finally {
+              setBusy(false);
             }
-            target="_blank"
-            rel="noreferrer"
-          >
-            Открыть в Spotify ↗
-          </a>
-        )}
-        <a
-          href={"https://music.youtube.com/search?q=" + query}
-          target="_blank"
-          rel="noreferrer"
+          }}
         >
-          YouTube Music ↗
-        </a>
+          <Search size={16} />
+          Найти источники
+        </button>
+        {checked && related && (
+          <small>{new Date(checked).toLocaleDateString("ru-RU")}</small>
+        )}
       </div>
-      <p>
-        Внешние сервисы открываются отдельно. Доступ зависит от вашего аккаунта
-        и региона.
-      </p>
-      {links
-        .filter((l) => l.provider === "direct" || l.provider === "audius")
-        .map((l) => (
-          <div key={l.provider} className="row bound">
-            <button onClick={() => play(fromLink(song, l))}>
-              <Play size={16} />
-              {l.provider === "audius"
-                ? "Audius"
-                : new URL(l.external_id).hostname}
-            </button>
-            <button disabled={busy} onClick={() => store(l, true)}>
-              Отвязать
-            </button>
-          </div>
-        ))}
-      <p role="status">{notice}</p>
-      <button
-        className="add"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setNotice("Ищем источники…");
-          setRelated(undefined);
-          setResults(undefined);
-          try {
-            const data = await discover(song, AbortSignal.timeout(16000));
-            onSearch(data);
-            setRelated(data);
-            const items = data.audius;
-            setResults(items);
-            setNotice(
-              items.length
-                ? "Сравните версию, автора и длительность перед привязкой."
-                : "Ничего не найдено в Audius.",
-            );
-          } catch {
-            setNotice("Поиск недоступен. Попробуйте позже.");
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Search size={16} />
-        Найти источники
-      </button>
-      <p>
-        Поиск по названию и исполнителю в Audius, Wikimedia Commons, Internet
-        Archive и Jamendo при наличии Client ID. Подтверждайте только
-        разрешённые записи. «Проверить звук» заменяет очередь одной записью без
-        сохранения.
-      </p>
-      {checked && related && (
-        <p>Проверено {new Date(checked).toLocaleString("ru-RU")}</p>
+      {related && related.errors.length > 0 && (
+        <p role="alert">Нет ответа от {related.errors.join(", ")}</p>
       )}
-      {related && (
-        <>
-          {related.errors.length > 0 && (
-            <p role="alert">Нет ответа от {related.errors.join(", ")}</p>
-          )}
-          {!!related.openTracks?.length && (
-            <>
-              <h3>Прямые варианты · {related.openTracks.length}</h3>
-              <p>
-                Проверьте версию и права на странице источника. Лицензию
-                указывает каталог. Формат может не поддерживаться браузером.
-              </p>
-              {related.openTracks.map((t) => {
-                const link: Link = {
+      <div className="catalogGroups">
+        {!!related?.openTracks?.length && (
+          <Group label="Прямые варианты" count={related.openTracks.length}>
+            {related.openTracks.map(renderTrack)}
+          </Group>
+        )}
+        {!!results?.length && (
+          <Group label="Audius" count={results.length}>
+            {results.slice(0, shown).map((t) => {
+              const link: Link = {
+                track_id: song.id,
+                provider: "audius",
+                external_id: t.id,
+              };
+              return (
+                <div key={t.id} className="result">
+                  <b>{t.title}</b>
+                  <p>
+                    {t.artist}
+                    {t.verified ? " ✓" : ""} · {clock(t.seconds)} ·{" "}
+                    {t.plausible ? "Вероятное совпадение" : "Нужна проверка"}
+                  </p>
+                  <div className="load">
+                    {t.page && (
+                      <a target="_blank" rel="noreferrer" href={t.page}>
+                        На Audius ↗
+                      </a>
+                    )}
+                    {t.streamable ? (
+                      <>
+                        <button
+                          className="add"
+                          disabled={busy}
+                          onClick={() =>
+                            play({
+                              ...fromLink(song, link),
+                              title: t.title,
+                              artist: t.artist + " · Audius",
+                            })
+                          }
+                        >
+                          <Play size={16} />
+                          Проверить звук
+                        </button>
+                        <button
+                          disabled={busy}
+                          className="add"
+                          onClick={() => store(link)}
+                        >
+                          {links.some((l) => l.provider === "audius")
+                            ? "Заменить Audius"
+                            : "Привязать Audius"}
+                        </button>
+                      </>
+                    ) : (
+                      <small>Открытый поток не подтверждён</small>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {shown < results.length && (
+              <button className="add" onClick={() => show((n) => n + 3)}>
+                Показать ещё · {results.length - shown}
+              </button>
+            )}
+          </Group>
+        )}
+        {!!related?.archive.length && (
+          <Group label="Internet Archive" count={related.archive.length}>
+            {related.archive.map((t) => (
+              <div key={t.href} className="result">
+                <a href={t.href} target="_blank" rel="noreferrer">
+                  {t.title} ↗
+                </a>
+                <button
+                  className="add"
+                  onClick={() => open("archive:" + t.href.split("/").pop())}
+                >
+                  <Play size={16} />
+                  Открыть в Archive
+                </button>
+              </div>
+            ))}
+          </Group>
+        )}
+        {!!related?.jamendo.length && (
+          <Group label="Jamendo" count={related.jamendo.length}>
+            {" "}
+            {related.jamendo.map((t) => (
+              <div key={t.id} className="result">
+                <a
+                  href={"https://www.jamendo.com/track/" + t.id}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t.artist} · {t.name} ↗
+                </a>
+                <button
+                  className="add"
+                  disabled={busy}
+                  onClick={() =>
+                    store({
+                      track_id: song.id,
+                      provider: "jamendo",
+                      external_id: t.id,
+                    })
+                  }
+                >
+                  Привязать Jamendo
+                </button>
+              </div>
+            ))}
+          </Group>
+        )}
+        <MoreSources song={song} launch={open} renderTrack={renderTrack} />
+        <Group label="VocaDB и Jamendo">
+          <CatalogSearch
+            song={song}
+            busy={busy}
+            store={store}
+            video={(id) => open("youtube:" + id)}
+          />
+        </Group>
+        <Group label="Привязки и настройки" count={links.length || undefined}>
+          {links
+            .filter((l) => l.provider === "direct" || l.provider === "audius")
+            .map((l) => (
+              <div key={l.provider} className="row bound">
+                <button onClick={() => play(fromLink(song, l))}>
+                  <Play size={16} />
+                  {l.provider === "audius"
+                    ? "Audius"
+                    : new URL(l.external_id).hostname}
+                </button>
+                <button disabled={busy} onClick={() => store(l, true)}>
+                  Отвязать
+                </button>
+              </div>
+            ))}
+
+          <External
+            song={song}
+            links={links.filter(
+              (l) => l.provider === "soundcloud" || l.provider === "jamendo",
+            )}
+            busy={busy}
+            store={store}
+            open={open}
+          />
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              try {
+                void store({
                   track_id: song.id,
                   provider: "direct",
-                  external_id: t.url,
-                };
-                const current = links.find((l) => l.provider === "direct");
-                return (
-                  <div key={t.url} className="result">
-                    <b>{t.title}</b>
-                    <p>
-                      <a href={t.page} target="_blank" rel="noreferrer">
-                        {t.source} ↗
-                      </a>{" "}
-                      · {t.license} · {t.url.split(".").pop()?.toUpperCase()}
-                    </p>
-                    <div className="load">
-                      <button
-                        disabled={busy}
-                        className="add"
-                        onClick={() =>
-                          play({
-                            ...fromLink(song, link),
-                            title: t.title,
-                            artist: t.source,
-                          })
-                        }
-                      >
-                        Проверить звук
-                      </button>
-                      <button
-                        disabled={busy || current?.external_id === t.url}
-                        className="add"
-                        onClick={() => {
-                          if (
-                            confirm(
-                              (current
-                                ? "Заменить текущую прямую ссылку? "
-                                : "") +
-                                "Версия и права на воспроизведение проверены?",
-                            )
-                          )
-                            store(link);
-                        }}
-                      >
-                        {current?.external_id === t.url
-                          ? "Привязано"
-                          : current
-                            ? "Заменить прямую ссылку"
-                            : "Привязать поток"}
-                      </button>
-                    </div>
-                  </div>
+                  external_id: persistentUrl(url),
+                });
+              } catch {
+                setNotice(
+                  "Нужна прямая HTTPS-ссылка без пароля, параметров и фрагмента.",
                 );
-              })}
-            </>
-          )}
-          {related.archive.length > 0 && (
-            <>
-              <h3>Internet Archive</h3>
-              <p>Проверьте автора, версию и лицензию на странице записи.</p>
-              {related.archive.map((t) => (
-                <p key={t.href}>
-                  <a href={t.href} target="_blank" rel="noreferrer">
-                    {t.title} ↗
-                  </a>
-                </p>
-              ))}
-            </>
-          )}
-          {related.jamendo.map((t) => (
-            <div key={t.id} className="result">
-              <a
-                href={"https://www.jamendo.com/track/" + t.id}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t.artist} · {t.name} ↗
-              </a>
-              <button
-                className="add"
-                disabled={busy}
-                onClick={() =>
-                  store({
-                    track_id: song.id,
-                    provider: "jamendo",
-                    external_id: t.id,
-                  })
-                }
-              >
-                Привязать Jamendo
-              </button>
-            </div>
-          ))}
-          <h3>Audius · {results?.length ?? 0}</h3>
-        </>
-      )}
-      {results?.map((t) => {
-        const link: Link = {
-          track_id: song.id,
-          provider: "audius",
-          external_id: t.id,
-        };
-        return (
-          <div key={t.id} className="result">
-            <b>{t.title}</b>
-            <p>
-              {t.artist}
-              {t.verified ? " ✓" : ""} · {clock(t.seconds)} ·{" "}
-              {t.plausible ? "Вероятное совпадение" : "Нужна проверка"}
-            </p>
-            <div className="load">
-              {t.page && (
-                <a target="_blank" rel="noreferrer" href={t.page}>
-                  На Audius ↗
-                </a>
-              )}
-              {t.streamable ? (
-                <>
-                  <button
-                    className="add"
-                    disabled={busy}
-                    onClick={() =>
-                      play({
-                        ...fromLink(song, link),
-                        title: t.title,
-                        artist: t.artist + " · Audius",
-                      })
-                    }
-                  >
-                    <Play size={16} />
-                    Проверить звук
-                  </button>
-                  <button
-                    disabled={busy}
-                    className="add"
-                    onClick={() => store(link)}
-                  >
-                    {links.some((l) => l.provider === "audius")
-                      ? "Заменить Audius"
-                      : "Привязать Audius"}
-                  </button>
-                </>
-              ) : (
-                <small>Открытый поток не подтверждён</small>
-              )}
-            </div>
-          </div>
-        );
-      })}
-      <External
-        song={song}
-        links={links.filter(
-          (l) => l.provider === "soundcloud" || l.provider === "jamendo",
-        )}
-        busy={busy}
-        store={store}
-        widget={widget}
-        open={open}
-      />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          try {
-            void store({
-              track_id: song.id,
-              provider: "direct",
-              external_id: persistentUrl(url),
-            });
-          } catch {
-            setNotice(
-              "Нужна прямая HTTPS-ссылка без пароля, параметров и фрагмента.",
-            );
-          }
-        }}
-      >
-        <label htmlFor="source">Постоянная ссылка на аудио</label>
-        <input
-          id="source"
-          type="url"
-          required
-          placeholder="https://…"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-        <p>
-          Только разрешённая ссылка без секретов или срока действия. Адрес
-          сохранится в вашем аккаунте.
-        </p>
-        <button disabled={busy}>
-          <Link2 size={16} />
-          {links.some((l) => l.provider === "direct")
-            ? "Заменить ссылку"
-            : "Привязать ссылку"}
-        </button>
-      </form>
+              }
+            }}
+          >
+            <label htmlFor="source">Постоянная ссылка на аудио</label>
+            <input
+              id="source"
+              type="url"
+              required
+              placeholder="https://…"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+
+            <button disabled={busy}>
+              <Link2 size={16} />
+              {links.some((l) => l.provider === "direct")
+                ? "Заменить ссылку"
+                : "Привязать ссылку"}
+            </button>
+          </form>
+        </Group>
+      </div>
     </section>
   );
 }

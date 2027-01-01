@@ -17,6 +17,10 @@
 .serviceHost iframe[title="SoundCloud"] {
   height: 166px !important;
 }
+.serviceHost iframe[title="YouTube"],
+.serviceHost iframe[title="Internet Archive"] {
+  height: clamp(210px, 42dvh, 360px) !important;
+}
 .widgetView .widgetCover {
   width: min(34dvh, 100%, 380px);
 }

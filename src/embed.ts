@@ -1,3 +1,4 @@
+import { extraPlayer } from "./moreSources";
 export type Entry = {
   id: string;
   title: string;
@@ -130,18 +131,21 @@ export function attach(
     timer: number | undefined;
   const isSpotify = item.embed.startsWith("spotify:");
   const isDeezer = item.embed.startsWith("deezer:");
+  const extra = extraPlayer(item.embed);
   function frame() {
     const iframe = document.createElement("iframe");
     iframe.title = item.label;
     iframe.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
-    iframe.src = isDeezer
-      ? "https://widget.deezer.com/widget/dark/track/" +
-        encodeURIComponent(item.embed.slice(7))
-      : isSpotify
-        ? "https://open.spotify.com/embed/track/" +
-          encodeURIComponent(item.embed.slice(8))
-        : "https://w.soundcloud.com/player/?auto_play=false&url=" +
-          encodeURIComponent(item.embed);
+    iframe.src = extra
+      ? extra.src
+      : isDeezer
+        ? "https://widget.deezer.com/widget/dark/track/" +
+          encodeURIComponent(item.embed.slice(7))
+        : isSpotify
+          ? "https://open.spotify.com/embed/track/" +
+            encodeURIComponent(item.embed.slice(8))
+          : "https://w.soundcloud.com/player/?auto_play=false&url=" +
+            encodeURIComponent(item.embed);
     host.replaceChildren(iframe);
     return iframe;
   }
@@ -155,7 +159,7 @@ export function attach(
     frame();
   }
   async function connect() {
-    if (manual || isDeezer) {
+    if (manual || isDeezer || extra) {
       frame();
       return;
     }

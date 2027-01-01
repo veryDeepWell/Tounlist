@@ -11,6 +11,7 @@ import {
 import Artwork from "./Artwork";
 import { attach, type Session } from "./embed";
 import { clock } from "./player";
+import { extraPlayer } from "./moreSources";
 
 export default function ServiceDeck({
   session,
@@ -25,6 +26,7 @@ export default function ServiceDeck({
 }) {
   const { items, index, compact } = session;
   const item = items[index];
+  const extra = extraPlayer(item.embed);
   const deezer = item.embed.startsWith("deezer:");
   const spotify = item.embed.startsWith("spotify:");
   const [plain, setPlain] = useState(() => {
@@ -87,7 +89,8 @@ export default function ServiceDeck({
         <button
           className="add"
           onClick={() => {
-            if (compact) update({ ...session, compact: false });
+            if (extra) update();
+            else if (compact) update({ ...session, compact: false });
             else {
               minimize();
               library();
@@ -95,7 +98,7 @@ export default function ServiceDeck({
           }}
         >
           {compact ? <ChevronUp /> : <ChevronDown />}
-          {compact ? "Развернуть" : "К трекам"}
+          {extra ? "К источникам" : compact ? "Развернуть" : "К трекам"}
         </button>
         <small>
           {item.label} · {index + 1} / {items.length}
@@ -104,104 +107,114 @@ export default function ServiceDeck({
           <X size={20} />
         </button>
       </div>
-      <Artwork url={item.cover} className="widgetCover" />
+      {!extra && <Artwork url={item.cover} className="widgetCover" />}
       <div className="serviceTitle">
         <h2>{item.title}</h2>
         <p>{item.artist}</p>
       </div>
       <div className="serviceHost" ref={host} />
-      <div className="row switches">
-        <button
-          aria-label="Предыдущий онлайн-трек"
-          disabled={!index}
-          onClick={() => move(-1)}
-        >
-          <SkipBack />
-        </button>
-        {toggle && (
-          <button
-            className="serviceToggle"
-            aria-label={playing ? "Пауза онлайн" : "Играть онлайн"}
-            onClick={toggle}
-          >
-            {playing ? <Pause /> : <Play />}
-          </button>
-        )}
-        <button
-          className="add"
-          onClick={() => {
-            minimize();
-            sources(item.id);
-          }}
-        >
-          К источникам
-        </button>
-        <button
-          aria-label="Следующий онлайн-трек"
-          disabled={index === items.length - 1}
-          onClick={() => move(1)}
-        >
-          <SkipForward />
-        </button>
-      </div>
-      <div className="serviceSettings">
-        {deezer ? (
-          <p>
-            Нажмите ▶ в Deezer. Возможен фрагмент.{" "}
-            <a
-              target="_blank"
-              rel="noreferrer"
-              href={
-                "https://www.deezer.com/track/" +
-                encodeURIComponent(item.embed.slice(7))
-              }
+      {extra ? (
+        <a target="_blank" rel="noreferrer" href={extra.page}>
+          Открыть на сайте {extra.label} ↗
+        </a>
+      ) : (
+        <>
+          <div className="row switches">
+            <button
+              aria-label="Предыдущий онлайн-трек"
+              disabled={!index}
+              onClick={() => move(-1)}
             >
-              Открыть сайт ↗
-            </a>
-          </p>
-        ) : (
-          <>
-            {spotify && reported > 0 && (
-              <p role="status">
-                {item.duration > reported + 5000 ? "Возможен фрагмент · " : ""}
-                Spotify · {clock(reported / 1000)}
-                {item.duration > 0
-                  ? " · В медиатеке " + clock(item.duration / 1000)
-                  : ""}
-              </p>
-            )}
-            <p>Если звук не начался, нажмите ▶ в плеере {item.label}.</p>
-            <div className="row">
-              <label>
-                <input
-                  disabled={!toggle}
-                  type="checkbox"
-                  checked={auto && !!toggle}
-                  onChange={(e) => setAuto(e.target.checked)}
-                />{" "}
-                Автопереход
-              </label>
+              <SkipBack />
+            </button>
+            {toggle && (
               <button
-                className="add"
-                onClick={() => {
-                  if (!spotify) return setPlainSC(!manual);
-                  setPlain(!manual);
-                  try {
-                    localStorage.setItem(
-                      "tonlist:plainSpotify",
-                      manual ? "0" : "1",
-                    );
-                  } catch {
-                    /* session only */
-                  }
-                }}
+                className="serviceToggle"
+                aria-label={playing ? "Пауза онлайн" : "Играть онлайн"}
+                onClick={toggle}
               >
-                {manual ? "Вернуть управление" : "Обычный виджет"}
+                {playing ? <Pause /> : <Play />}
               </button>
-            </div>
-          </>
-        )}
-      </div>
+            )}
+            <button
+              className="add"
+              onClick={() => {
+                minimize();
+                sources(item.id);
+              }}
+            >
+              К источникам
+            </button>
+            <button
+              aria-label="Следующий онлайн-трек"
+              disabled={index === items.length - 1}
+              onClick={() => move(1)}
+            >
+              <SkipForward />
+            </button>
+          </div>
+          <div className="serviceSettings">
+            {deezer ? (
+              <p>
+                Нажмите ▶ в Deezer. Возможен фрагмент.{" "}
+                <a
+                  target="_blank"
+                  rel="noreferrer"
+                  href={
+                    "https://www.deezer.com/track/" +
+                    encodeURIComponent(item.embed.slice(7))
+                  }
+                >
+                  Открыть сайт ↗
+                </a>
+              </p>
+            ) : (
+              <>
+                {spotify && reported > 0 && (
+                  <p role="status">
+                    {item.duration > reported + 5000
+                      ? "Возможен фрагмент · "
+                      : ""}
+                    Spotify · {clock(reported / 1000)}
+                    {item.duration > 0
+                      ? " · В медиатеке " + clock(item.duration / 1000)
+                      : ""}
+                  </p>
+                )}
+                <p>Если звук не начался, нажмите ▶ в плеере {item.label}.</p>
+                <div className="row">
+                  <label>
+                    <input
+                      disabled={!toggle}
+                      type="checkbox"
+                      checked={auto && !!toggle}
+                      onChange={(e) => setAuto(e.target.checked)}
+                    />{" "}
+                    Автопереход
+                  </label>
+                  <button
+                    className="add"
+                    onClick={() => {
+                      if (!spotify) return setPlainSC(!manual);
+                      setPlain(!manual);
+                      try {
+                        localStorage.setItem(
+                          "tonlist:plainSpotify",
+                          manual ? "0" : "1",
+                        );
+                      } catch {
+                        /* session only */
+                      }
+                    }}
+                  >
+                    {manual ? "Вернуть управление" : "Обычный виджет"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 }

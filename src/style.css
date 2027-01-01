@@ -1,6 +1,84 @@
 * {
   box-sizing: border-box;
 }
+.sources details {
+  padding: 0;
+  margin: 0;
+  font-size: 15px;
+  color: inherit;
+  border: 0;
+}
+.sources summary {
+  font-weight: 600;
+  padding: 14px 12px;
+  min-height: 48px;
+}
+.sources summary small {
+  background: #323735;
+  padding: 2px 8px;
+  border-radius: 20px;
+  text-align: center;
+}
+.sources summary svg {
+  flex: none;
+}
+.sources .sourcePicker {
+  padding: 4px 12px 12px;
+  margin-bottom: 12px;
+}
+.sources .sourcePicker summary {
+  padding-inline: 3px;
+}
+.sources .sourcePicker .action {
+  width: 100%;
+  justify-content: center;
+  margin-top: 6px;
+}
+.sources .sourcePicker .choice {
+  margin: 6px 0;
+  padding: 10px;
+}
+.searchSources {
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.searchSources p {
+  order: 3;
+  flex-basis: 100%;
+}
+.catalogGroups {
+  border-radius: 16px;
+  background: #1c1e1e;
+  overflow: hidden;
+}
+.sources .sourceGroup + .sourceGroup {
+  border-top: 1px solid var(--line);
+}
+.sourceGroup[open] summary {
+  color: var(--accent);
+}
+.sourceBody {
+  padding: 0 12px 10px;
+}
+.sourceBody button {
+  margin: 4px 0;
+}
+.sourceBody input {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  margin: 8px 0;
+  font-size: 16px;
+}
+.sourceBody .load {
+  flex-wrap: wrap;
+}
+.sourceBody .result {
+  padding: 10px 0;
+}
+.sourceBody .result p {
+  margin: 4px 0;
+}
 .reviewStart {
   width: 100%;
   justify-content: space-between;

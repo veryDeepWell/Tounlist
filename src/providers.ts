@@ -30,7 +30,13 @@ export function jamendoId(value: string) {
   if (!id) throw Error();
   return id;
 }
-export type Hit = { id: string; name: string; artist: string; seconds: number };
+export type Hit = {
+  id: string;
+  name: string;
+  artist: string;
+  seconds: number;
+  video?: string;
+};
 export async function lookup(
   title: string,
   client?: string,
@@ -44,7 +50,7 @@ export async function lookup(
   url.search = new URLSearchParams(
     client
       ? { client_id: client, limit: "6", namesearch: title, format: "json" }
-      : { query: title, maxResults: "6" },
+      : { query: title, maxResults: "6", fields: "PVs" },
   ).toString();
   const response = await fetch(url, {
     signal: signal ?? AbortSignal.timeout(15000),
@@ -60,6 +66,12 @@ export async function lookup(
     artistString?: string;
     duration?: number;
     lengthSeconds?: number;
+    pvs?: {
+      service: string;
+      pvType: string;
+      pvId: string;
+      disabled?: boolean;
+    }[];
   }[] = client ? data.results : data.items;
   return rows
     .filter((r) => /^[1-9]\d{0,11}$/.test(String(r.id)))
@@ -68,5 +80,14 @@ export async function lookup(
       name: r.name,
       artist: r.artist_name ?? r.artistString ?? "",
       seconds: r.duration ?? r.lengthSeconds ?? 0,
+      video: client
+        ? undefined
+        : r.pvs?.find(
+            (v) =>
+              v.service === "Youtube" &&
+              v.pvType === "Original" &&
+              !v.disabled &&
+              /^[\w-]{11}$/.test(v.pvId),
+          )?.pvId,
     }));
 }

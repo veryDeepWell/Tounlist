@@ -2,53 +2,25 @@ import { useState } from "react";
 import { soundCloudLink, jamendoId, lookup, type Hit } from "./providers";
 import { clock } from "./player";
 import type { Link, Recording } from "./remote";
+type Common = {
+  busy: boolean;
+  store: (l: Link, remove?: boolean) => Promise<void>;
+};
 export default function External({
   song,
   busy,
   store,
   links,
   open,
-}: {
+}: Common & {
   song: Recording;
-  busy: boolean;
-  store: (l: Link, remove?: boolean) => Promise<void>;
   links: Link[];
-  widget: string;
   open: (url: string) => void;
 }) {
-  const [client, setClient] = useState(
-    () => localStorage.getItem("jamendoClient") ?? "",
-  );
   const [status, setStatus] = useState("");
-  const [hits, setHits] = useState<Hit[]>([]);
-  const [jam, setJam] = useState(false);
-  const [pending, setPending] = useState(false);
-  async function find(isJam: boolean) {
-    setJam(isJam);
-    setHits([]);
-    setPending(true);
-    setStatus("Поиск…");
-    try {
-      const data = await lookup(song.title, isJam ? client : undefined);
-      setHits(data);
-      setStatus(
-        data.length
-          ? "Сверьте название, исполнителя и длительность."
-          : "Ничего не найдено.",
-      );
-    } catch {
-      setStatus("Поиск недоступен. Проверьте сеть и настройки.");
-    } finally {
-      setPending(false);
-    }
-  }
   return (
     <div className="extras">
-      <h3>Другие источники</h3>
-      <p>
-        SoundCloud открывается в виджете, Jamendo — на сайте. Оба работают
-        отдельно от очереди.
-      </p>
+      {" "}
       {links.map((l) => (
         <div key={l.provider} className="row bound">
           <a
@@ -112,9 +84,41 @@ export default function External({
             Поиск SoundCloud ↗
           </a>
         </div>
-        <p>Новая привязка заменит старую для того же сервиса.</p>
       </form>
-      <h3>Поиск по названию</h3>
+      <p role="status">{status}</p>
+    </div>
+  );
+}
+export function CatalogSearch({
+  song,
+  busy,
+  store,
+  video,
+}: Common & { song: Recording; video: (id: string) => void }) {
+  const [client, setClient] = useState(
+    () => localStorage.getItem("jamendoClient") ?? "",
+  );
+  const [status, setStatus] = useState("");
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [jam, setJam] = useState(false);
+  const [pending, setPending] = useState(false);
+  async function find(isJam: boolean) {
+    setJam(isJam);
+    setHits([]);
+    setPending(true);
+    setStatus("Поиск…");
+    try {
+      const data = await lookup(song.title, isJam ? client : undefined);
+      setHits(data);
+      setStatus(data.length ? "" : "Ничего не найдено.");
+    } catch {
+      setStatus("Поиск недоступен. Проверьте сеть и настройки.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="extras">
       <label>
         Jamendo Client ID · только на этом устройстве
         <input
@@ -157,6 +161,11 @@ export default function External({
           <p>
             {h.artist} {h.seconds ? clock(h.seconds) : ""}
           </p>
+          {h.video && (
+            <button className="add" onClick={() => video(h.video!)}>
+              Смотреть на YouTube
+            </button>
+          )}
           {jam && (
             <button
               className="add"
